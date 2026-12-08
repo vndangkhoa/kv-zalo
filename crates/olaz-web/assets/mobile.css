@@ -361,9 +361,14 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   height: auto !important;
   min-height: 0 !important;
   flex: 0 0 auto !important;
-  display: flex !important;
   align-items: center !important;
   justify-content: center !important;
+  margin: auto 0 !important;
+}
+
+.login-page-wrap.login-page-wrap__animation--hide,
+.login-page-wrap[style*="display: none"] {
+  display: none !important;
 }
 
 .login-title-bar__setting-button i,
@@ -786,9 +791,9 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
     display: flex !important;
     flex-direction: column !important;
     align-items: center !important;
-    justify-content: center !important;
-    min-height: 100vh;
-    min-height: 100dvh;
+    justify-content: flex-start !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
     height: auto !important;
     max-height: none !important;
     overflow-y: auto !important;
@@ -1398,7 +1403,11 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
     display: flex !important;
     flex-direction: column !important;
     align-items: center !important;
-    justify-content: center !important;
+    justify-content: flex-start !important;
+    flex: 1 1 auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
     padding: 32px 24px 72px !important;
     box-sizing: border-box !important;
   }
@@ -1407,7 +1416,7 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
     width: 100% !important;
     height: auto !important;
     flex: 0 0 auto !important;
-    margin: auto !important;
+    margin: auto 0 !important;
   }
 
   .login-qr-page {
@@ -1415,7 +1424,7 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
     height: auto !important;
     padding: 34px 32px 32px !important;
     gap: 22px !important;
-    margin: auto !important;
+    margin: 0 auto !important;
   }
 
   .login-qr__frame-qr {
@@ -1492,8 +1501,7 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
 @media (max-height: 520px) and (orientation: landscape) {
   .zlogin-layout,
   .login-layout {
-    padding: max(10px, env(safe-area-inset-top, 0px)) 16px
-      calc(52px + env(safe-area-inset-bottom, 0px)) 16px !important;
+    padding: 8px 16px calc(54px + env(safe-area-inset-bottom, 0px)) 16px !important;
   }
 
   .zlogin-layout .body,
