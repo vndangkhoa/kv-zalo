@@ -85,7 +85,8 @@ const VIEWPORT_META_TAG: &str =
     r#"<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">"#;
 
 const HEAD_PWA_TAGS: &str = concat!(
-    r##"<meta name="theme-color" content="#0068FF">"##,
+    r##"<meta name="theme-color" content="#F2F4F8" media="(prefers-color-scheme: light)">"##,
+    r##"<meta name="theme-color" content="#0A0E17" media="(prefers-color-scheme: dark)">"##,
     r#"<meta name="application-name" content="KV Zalo">"#,
     r#"<meta name="mobile-web-app-capable" content="yes">"#,
     r#"<meta name="apple-mobile-web-app-capable" content="yes">"#,
@@ -700,8 +701,12 @@ pub fn build_web_manifest_json(profile_slot: Option<&str>) -> String {
         "scope": "/",
         "display": "standalone",
         "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+        "launch_handler": {
+            "client_mode": ["navigate-existing", "auto"]
+        },
+        "handle_links": "preferred",
         "orientation": "any",
-        "background_color": "#0f172a",
+        "background_color": "#0A0E17",
         "theme_color": "#0068FF",
         "description": "Zero-persistence self-hosted Zalo Web & PWA with browser-local E2EE vault, multi-account isolation, and media controls.",
         "categories": ["social", "communication", "productivity"],

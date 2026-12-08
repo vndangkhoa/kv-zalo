@@ -2307,52 +2307,122 @@ function bootstrapSessionRuntime(globalScope) {
       const mount = () => {
         const host = document.createElement('div');
         host.id = '__olaz-vault-unlock-overlay';
+        const isDarkUnlock = (() => {
+          try {
+            if (document.body && document.body.classList && document.body.classList.contains('dark')) return true;
+            return Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          } catch { return true; }
+        })();
+        host.setAttribute('data-theme', isDarkUnlock ? 'dark' : 'light');
         const shadow = host.attachShadow({ mode: 'open' });
         shieldShadowRootEvents(shadow);
         const roundsLabel = Number(activeMeta.iter || PBKDF2_ITERATIONS).toLocaleString('en-US');
         shadow.innerHTML = `
           <style>
+            :host {
+              --bg-base: #F2F4F8;
+              --bg-glow: rgba(0, 104, 255, 0.14);
+              --glass-bg: rgba(255, 255, 255, 0.84);
+              --glass-opaque: #FFFFFF;
+              --glass-border: rgba(15, 23, 42, 0.10);
+              --glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.92);
+              --glass-shadow: 0 24px 60px rgba(15, 23, 42, 0.16), 0 4px 14px rgba(15, 23, 42, 0.08);
+              --ink-primary: #0B1324;
+              --ink-secondary: #4B5565;
+              --field-bg: #F7F9FC;
+              --field-border: rgba(15, 23, 42, 0.16);
+              --btn-sec-bg: rgba(15, 23, 42, 0.06);
+              --btn-sec-ink: #0B1324;
+              --danger-bg: rgba(220, 38, 38, 0.10);
+              --danger-ink: #B91C1C;
+            }
+            :host([data-theme="dark"]) {
+              --bg-base: #0A0E17;
+              --bg-glow: rgba(0, 104, 255, 0.24);
+              --glass-bg: rgba(22, 30, 46, 0.86);
+              --glass-opaque: #141C2B;
+              --glass-border: rgba(255, 255, 255, 0.12);
+              --glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+              --glass-shadow: 0 24px 60px rgba(2, 6, 23, 0.65), 0 4px 14px rgba(2, 6, 23, 0.42);
+              --ink-primary: #F5F7FA;
+              --ink-secondary: #A3B1C6;
+              --field-bg: #0D1422;
+              --field-border: rgba(255, 255, 255, 0.16);
+              --btn-sec-bg: rgba(255, 255, 255, 0.09);
+              --btn-sec-ink: #E2E8F0;
+              --danger-bg: rgba(239, 68, 68, 0.18);
+              --danger-ink: #FCA5A5;
+            }
             .backdrop {
               position: fixed; inset: 0; z-index: 2147483647;
-              background: radial-gradient(circle at top, #1e293b 0%, #090d16 100%);
+              background:
+                radial-gradient(ellipse 90% 60% at 50% -10%, var(--bg-glow), transparent 65%),
+                var(--bg-base);
               display: flex; align-items: center; justify-content: center;
-              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-              color: #f8fafc;
+              padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+              font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+              color: var(--ink-primary);
+              -webkit-font-smoothing: antialiased;
             }
             .card {
-              width: 368px; max-width: 92vw; padding: 28px; border-radius: 18px;
-              background: rgba(30, 41, 59, 0.94);
-              border: 1px solid rgba(148, 163, 184, 0.24);
-              box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+              width: min(392px, 100%);
+              padding: clamp(22px, 5vw, 30px);
+              border-radius: 24px;
+              background: var(--glass-bg);
+              border: 1px solid var(--glass-border);
+              box-shadow: var(--glass-shadow), var(--glass-specular);
+              backdrop-filter: blur(26px) saturate(1.45);
+              -webkit-backdrop-filter: blur(26px) saturate(1.45);
             }
-            h2 { margin: 0 0 6px; font-size: 18px; font-weight: 600; }
-            p { margin: 0 0 18px; font-size: 13px; color: #94a3b8; line-height: 1.45; }
+            .brand-row {
+              display: flex; align-items: center; gap: 12px; margin-bottom: 12px;
+            }
+            .brand-icon {
+              width: 44px; height: 44px; flex: none;
+              filter: drop-shadow(0 6px 14px rgba(0, 104, 255, 0.25));
+            }
+            .brand-icon svg { width: 100%; height: 100%; display: block; }
+            h2 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink-primary); }
+            p { margin: 0 0 18px; font-size: 13.5px; color: var(--ink-secondary); line-height: 1.5; }
             input {
-              width: 100%; box-sizing: border-box; padding: 11px 14px;
-              border-radius: 10px; border: 1px solid #334155;
-              background: #0f172a; color: #f8fafc; font-size: 16px;
+              width: 100%; box-sizing: border-box; min-height: 46px; padding: 11px 14px;
+              border-radius: 12px; border: 1px solid var(--field-border);
+              background: var(--field-bg); color: var(--ink-primary); font-size: 16px;
               letter-spacing: 2px; outline: none;
+              transition: border-color 0.15s ease, box-shadow 0.15s ease;
             }
-            input:focus { border-color: #38bdf8; }
-            .err { color: #f87171; font-size: 12px; min-height: 18px; margin-top: 8px; }
+            input:focus { border-color: #0068FF; box-shadow: 0 0 0 3px rgba(0, 104, 255, 0.24); }
+            input:focus-visible, button:focus-visible { outline: 2px solid #0068FF; outline-offset: 2px; }
+            .err { color: var(--danger-ink); font-size: 12.5px; font-weight: 500; min-height: 18px; margin-top: 8px; }
             .actions { display: flex; gap: 10px; margin-top: 12px; }
             button {
-              flex: 1; padding: 10px 14px; border-radius: 10px; border: none;
-              font-size: 13px; font-weight: 600; cursor: pointer;
+              flex: 1; min-height: 44px; padding: 10px 14px; border-radius: 12px; border: none;
+              font-size: 14px; font-weight: 600; cursor: pointer; touch-action: manipulation;
+              transition: background-color 0.15s ease, transform 0.1s ease;
             }
-            .primary { background: #0284c7; color: #fff; }
-            .primary:hover { background: #0369a1; }
-            .secondary { background: rgba(51, 65, 85, 0.72); color: #e2e8f0; flex: 0 0 auto; }
-            .danger { background: rgba(239, 68, 68, 0.16); color: #fca5a5; flex: 0 0 auto; }
+            .primary { background: #0068FF; color: #fff; box-shadow: 0 6px 16px rgba(0, 104, 255, 0.28); }
+            .primary:hover { background: #0055D4; }
+            .primary:active { transform: translateY(1px); }
+            .secondary { background: var(--btn-sec-bg); color: var(--btn-sec-ink); flex: 0 0 auto; }
+            .danger { background: var(--danger-bg); color: var(--danger-ink); flex: 0 0 auto; }
             .danger-solid { background: #dc2626; color: #fff; flex: 0 0 auto; }
             .hidden { display: none !important; }
+            @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+              .card { background: var(--glass-opaque); backdrop-filter: none; -webkit-backdrop-filter: none; }
+            }
+            @media (prefers-reduced-motion: reduce) {
+              button, input { transition: none; }
+            }
           </style>
           <div class="backdrop">
             <form class="card" id="f">
-              <h2>Unlock Browser Vault (${ACTIVE_SLOT})</h2>
+              <div class="brand-row">
+                <span class="brand-icon">${renderKvZaloLogoSvg('unlock')}</span>
+                <h2>Unlock Browser Vault (${ACTIVE_SLOT})</h2>
+              </div>
               <p>Your Zalo session &amp; E2EE keys are encrypted locally with AES-256-GCM (PBKDF2 ${roundsLabel} rounds). Zero data is stored on the server.</p>
               <input id="pin" type="password" placeholder="Enter Vault PIN" autocomplete="current-password" autofocus />
-              <div class="err" id="err"></div>
+              <div class="err" id="err" role="alert" aria-live="polite"></div>
               <div class="actions">
                 <button type="submit" class="primary" id="btn">Unlock Session</button>
                 <button type="button" class="danger" id="wipe">Wipe</button>
@@ -5741,13 +5811,86 @@ function bootstrapSessionRuntime(globalScope) {
   }
 
   // --------------------------------------------------------------------------
-  // 8B. Mobile Responsive Master-Detail Navigation Controller
+  // 8B. Adaptive Size-Class, Foldable & Mobile Master-Detail Controller
   // --------------------------------------------------------------------------
 
   const mobileViewportMql =
-    typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 767.98px)') : null;
+    typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 599.98px)') : null;
+  const darkSchemeMql =
+    typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
   let fallbackMobilePaneState = 'list';
+
+  function resolveEffectiveTheme() {
+    try {
+      if (document && document.body && document.body.classList) {
+        if (document.body.classList.contains('dark')) return 'dark';
+        if (document.body.classList.contains('light')) return 'light';
+      }
+      if (darkSchemeMql && darkSchemeMql.matches) return 'dark';
+    } catch {}
+    return 'light';
+  }
+
+  function resolveFormFactor() {
+    try {
+      const segs =
+        window.visualViewport && Array.isArray(window.visualViewport.segments)
+          ? window.visualViewport.segments
+          : window.viewport && Array.isArray(window.viewport.segments)
+            ? window.viewport.segments
+            : null;
+      if (segs && segs.length > 1) return 'foldable';
+      const w = Number(window.innerWidth) || 0;
+      const h = Number(window.innerHeight) || 0;
+      if (w >= 1024) return 'desktop';
+      if (w >= 600) {
+        return Math.min(w, h) >= 600 && Math.max(w, h) >= 960 ? 'tablet' : 'foldable';
+      }
+      return 'phone';
+    } catch {
+      return 'desktop';
+    }
+  }
+
+  function syncKvZaloThemeAndFormFactor() {
+    const theme = resolveEffectiveTheme();
+    const formFactor = resolveFormFactor();
+    const docEl = document && document.documentElement;
+    if (docEl) {
+      if (docEl.dataset) {
+        docEl.dataset.kvzaloTheme = theme;
+        docEl.dataset.kvzaloFormFactor = formFactor;
+      } else if (typeof docEl.setAttribute === 'function') {
+        docEl.setAttribute('data-kvzalo-theme', theme);
+        docEl.setAttribute('data-kvzalo-form-factor', formFactor);
+      }
+    }
+    const pillHost =
+      typeof document.getElementById === 'function'
+        ? document.getElementById('__olaz-privacy-pill-host')
+        : null;
+    if (pillHost) {
+      pillHost.setAttribute('data-theme', theme);
+      pillHost.setAttribute('data-form-factor', formFactor);
+    }
+    const unlockHost =
+      typeof document.getElementById === 'function'
+        ? document.getElementById('__olaz-vault-unlock-overlay')
+        : null;
+    if (unlockHost) {
+      unlockHost.setAttribute('data-theme', theme);
+    }
+    if (document && document.head && typeof document.head.querySelectorAll === 'function') {
+      const metas = document.head.querySelectorAll('meta[name="theme-color"]');
+      const targetColor = theme === 'dark' ? '#0A0E17' : '#F2F4F8';
+      for (const m of Array.from(metas)) {
+        if (!m.hasAttribute('media')) {
+          m.setAttribute('content', targetColor);
+        }
+      }
+    }
+  }
 
   function getRootMobilePane() {
     const docEl = document && document.documentElement;
@@ -5772,6 +5915,7 @@ function bootstrapSessionRuntime(globalScope) {
   }
 
   function syncDeckHostMobileAttrs() {
+    syncKvZaloThemeAndFormFactor();
     const host =
       typeof document.getElementById === 'function'
         ? document.getElementById('__olaz-privacy-pill-host')
@@ -5813,7 +5957,7 @@ function bootstrapSessionRuntime(globalScope) {
   function ensureMobileBackButton() {
     if (typeof document.querySelector !== 'function') return null;
     const headerEl = document.querySelector(
-      '#header, #chatViewContainer > header, #messageViewContainer header, article#chatView header'
+      '#header, #chatViewContainer > header, #messageViewContainer header, article#chatView header, .contact-tab-v2 main header, .card-list-wrapper header, .contact-pages header'
     );
     if (!headerEl || typeof headerEl.querySelector !== 'function') return null;
     const existing = headerEl.querySelector('.kvzalo-mobile-back-btn');
@@ -5848,6 +5992,28 @@ function bootstrapSessionRuntime(globalScope) {
 
   function installMobilePaneController() {
     if (checkIsAuxiliaryFrame() || window.__olazMobileController) return;
+    syncKvZaloThemeAndFormFactor();
+
+    if (darkSchemeMql) {
+      const onThemeChange = () => syncKvZaloThemeAndFormFactor();
+      if (typeof darkSchemeMql.addEventListener === 'function') {
+        darkSchemeMql.addEventListener('change', onThemeChange);
+      } else if (typeof darkSchemeMql.addListener === 'function') {
+        darkSchemeMql.addListener(onThemeChange);
+      }
+    }
+    if (typeof window.MutationObserver === 'function' && document.body) {
+      try {
+        const themeObs = new window.MutationObserver(() => syncKvZaloThemeAndFormFactor());
+        themeObs.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+      } catch {}
+    }
+
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', syncKvZaloThemeAndFormFactor, { passive: true });
+      window.addEventListener('orientationchange', syncKvZaloThemeAndFormFactor, { passive: true });
+    }
+
     const isMainChatRoute =
       window.location.pathname.endsWith('/index.html') ||
       window.location.pathname === '/' ||
@@ -5891,7 +6057,7 @@ function bootstrapSessionRuntime(globalScope) {
         ? window.requestAnimationFrame.bind(window)
         : (fn) => setTimeout(fn, 16);
 
-    // Switch to active chat pane when a conversation row is selected
+    // Switch to detail pane when selecting a conversation, contact menu item, or cloud/tool item
     document.addEventListener(
       'click',
       (ev) => {
@@ -5906,7 +6072,7 @@ function bootstrapSessionRuntime(globalScope) {
           return;
         }
         const convRow = t.closest(
-          '.conv-item, .msg-item, #conversationListId .item, #conversationListId [data-id], #searchResultList .item, [data-id^="div_ReceivedMsg"], [data-id^="div_SentMsg"]'
+          '.conv-item, .msg-item, #conversationListId .item, #conversationListId [data-id], #searchResultList .item, [data-id^="div_ReceivedMsg"], [data-id^="div_SentMsg"], .contact-tab-v2 .menu-contact .item, .contact-tab-v2 .menu-contact [role="menuitem"], .contact-list-item, .friend-item, .group-item, .cloud-tool-sidebar .item, .zcloud-item'
         );
         if (convRow) {
           setMobilePane('chat', { pushHistory: true });
@@ -5914,6 +6080,46 @@ function bootstrapSessionRuntime(globalScope) {
         }
       },
       false
+    );
+
+    // Left-edge swipe-back gesture on compact mobile (accessible Back button remains primary)
+    let edgeSwipe = null;
+    document.addEventListener(
+      'touchstart',
+      (ev) => {
+        if (!mobileViewportMql || !mobileViewportMql.matches || getRootMobilePane() !== 'chat') {
+          edgeSwipe = null;
+          return;
+        }
+        const touch = ev && ev.touches && ev.touches[0];
+        if (!touch || touch.clientX > 28) {
+          edgeSwipe = null;
+          return;
+        }
+        edgeSwipe = { x: touch.clientX, y: touch.clientY, t: Date.now() };
+      },
+      { passive: true }
+    );
+    document.addEventListener(
+      'touchend',
+      (ev) => {
+        if (!edgeSwipe) return;
+        const touch = ev && ev.changedTouches && ev.changedTouches[0];
+        const start = edgeSwipe;
+        edgeSwipe = null;
+        if (!touch || Date.now() - start.t > 650) return;
+        const dx = touch.clientX - start.x;
+        const dy = Math.abs(touch.clientY - start.y);
+        if (dx > 64 && dx > dy * 2) {
+          setMobilePane('list', { pushHistory: false });
+          try {
+            if (window.history && window.history.state && window.history.state.__kvzaloMobilePane === 'chat') {
+              window.history.back();
+            }
+          } catch {}
+        }
+      },
+      { passive: true }
     );
 
     if (typeof window.MutationObserver === 'function' && document.body) {
@@ -5934,6 +6140,7 @@ function bootstrapSessionRuntime(globalScope) {
       getPane: () => getRootMobilePane() || 'list',
       setPane: (pane, opts) => setMobilePane(pane, opts),
       ensureBackButton: ensureMobileBackButton,
+      getFormFactor: resolveFormFactor,
     };
   }
 
@@ -5955,6 +6162,8 @@ function bootstrapSessionRuntime(globalScope) {
 
     const host = document.createElement('div');
     host.id = '__olaz-privacy-pill-host';
+    host.setAttribute('data-theme', resolveEffectiveTheme());
+    host.setAttribute('data-form-factor', resolveFormFactor());
     host.setAttribute('data-mobile-pane', getRootMobilePane() || 'list');
     host.setAttribute(
       'data-has-bottom-nav',
@@ -5976,6 +6185,44 @@ function bootstrapSessionRuntime(globalScope) {
         :host {
           all: initial;
           display: block;
+          --glass-bg: rgba(255, 255, 255, 0.80);
+          --glass-opaque: #FFFFFF;
+          --glass-border: rgba(15, 23, 42, 0.11);
+          --glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.92);
+          --glass-shadow: 0 16px 40px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06);
+          --glass-blur: blur(26px) saturate(1.45);
+          --ink-primary: #0B1324;
+          --ink-secondary: #4B5565;
+          --surface-inset: rgba(15, 23, 42, 0.045);
+          --border-subtle: rgba(15, 23, 42, 0.10);
+          --control-bg: rgba(15, 23, 42, 0.06);
+          --control-hover: rgba(15, 23, 42, 0.11);
+          --accent: #0068FF;
+          --accent-ink: #0058D9;
+          --accent-soft: rgba(0, 104, 255, 0.12);
+          --danger-bg: rgba(220, 38, 38, 0.10);
+          --danger-border: rgba(220, 38, 38, 0.28);
+          --danger-ink: #B91C1C;
+          --success-ink: #15803D;
+        }
+        :host([data-theme="dark"]) {
+          --glass-bg: rgba(22, 30, 46, 0.82);
+          --glass-opaque: #141C2B;
+          --glass-border: rgba(255, 255, 255, 0.13);
+          --glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+          --glass-shadow: 0 20px 48px rgba(2, 6, 23, 0.56), 0 2px 10px rgba(2, 6, 23, 0.35);
+          --ink-primary: #F5F7FA;
+          --ink-secondary: #A3B1C6;
+          --surface-inset: rgba(255, 255, 255, 0.05);
+          --border-subtle: rgba(255, 255, 255, 0.12);
+          --control-bg: rgba(255, 255, 255, 0.08);
+          --control-hover: rgba(255, 255, 255, 0.15);
+          --accent-ink: #60A5FA;
+          --accent-soft: rgba(56, 189, 248, 0.18);
+          --danger-bg: rgba(239, 68, 68, 0.16);
+          --danger-border: rgba(248, 113, 113, 0.34);
+          --danger-ink: #FCA5A5;
+          --success-ink: #34D399;
         }
         *, *::before, *::after {
           box-sizing: border-box;
@@ -5999,10 +6246,11 @@ function bootstrapSessionRuntime(globalScope) {
           bottom: 112px;
           z-index: 2147483640;
           display: inline-block;
-          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-          color: #f8fafc;
+          font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+          color: var(--ink-primary);
           user-select: none;
           -webkit-user-select: none;
+          -webkit-font-smoothing: antialiased;
         }
         .float-stack {
           position: absolute;
@@ -6021,20 +6269,21 @@ function bootstrapSessionRuntime(globalScope) {
           display: inline-flex;
           align-items: center;
           gap: 8px;
-          min-height: 36px;
+          min-height: 38px;
           padding: 6px 13px 6px 8px;
           border-radius: 999px;
-          background: rgba(15, 23, 42, 0.92);
-          border: 1px solid rgba(56, 189, 248, 0.36);
-          box-shadow: 0 10px 26px rgba(2, 6, 23, 0.42);
+          background: var(--glass-bg);
+          border: 1px solid var(--glass-border);
+          box-shadow: var(--glass-shadow), var(--glass-specular);
           cursor: grab;
           touch-action: none;
-          font-size: 12px;
+          font-size: 12.5px;
           font-weight: 600;
-          color: #f8fafc;
-          backdrop-filter: blur(12px);
-          -webkit-backdrop-filter: blur(12px);
-          transition: border-color 0.14s ease;
+          letter-spacing: -0.01em;
+          color: var(--ink-primary);
+          backdrop-filter: var(--glass-blur);
+          -webkit-backdrop-filter: var(--glass-blur);
+          transition: border-color 0.15s ease, transform 0.12s ease;
         }
         :host,
         .wrap,
@@ -6069,19 +6318,19 @@ function bootstrapSessionRuntime(globalScope) {
         }
         .grab-handle {
           display: block;
-          width: 44px;
+          width: 38px;
           height: 4px;
           border-radius: 999px;
-          background: rgba(148, 163, 184, 0.45);
+          background: var(--border-subtle);
           transition: background 0.14s ease, width 0.14s ease;
         }
         .panel-grab-bar:hover .grab-handle,
         .brand-hdr:hover ~ .panel-grab-bar .grab-handle {
-          background: rgba(56, 189, 248, 0.9);
-          width: 56px;
+          background: var(--accent-ink);
+          width: 48px;
         }
         .pill:hover {
-          border-color: rgba(96, 165, 250, 0.72);
+          border-color: rgba(0, 104, 255, 0.45);
         }
         .pill:focus-visible,
         .btn:focus-visible,
@@ -6089,13 +6338,14 @@ function bootstrapSessionRuntime(globalScope) {
         .acct:focus-visible,
         .mc-btn:focus-visible,
         .mc-seek:focus-visible,
-        .pin-input:focus-visible {
-          outline: 2px solid #38bdf8;
+        .pin-input:focus-visible,
+        .ios-switch input:focus-visible + .ios-track {
+          outline: 2px solid var(--accent);
           outline-offset: 2px;
         }
         .brand-logo {
-          width: 20px;
-          height: 20px;
+          width: 22px;
+          height: 22px;
           display: inline-flex;
           flex: none;
         }
@@ -6109,7 +6359,7 @@ function bootstrapSessionRuntime(globalScope) {
           height: 7px;
           border-radius: 50%;
           background: #10b981;
-          box-shadow: 0 0 8px #10b981;
+          box-shadow: 0 0 8px rgba(16, 185, 129, 0.75);
           flex: none;
         }
         .pill-label {
@@ -6117,19 +6367,18 @@ function bootstrapSessionRuntime(globalScope) {
         }
         .panel {
           display: none;
-          width: 320px;
-          max-width: calc(100vw - 16px);
+          width: 336px;
           max-width: calc(100dvw - 16px);
           max-height: calc(var(--kvz-vv-height, 100dvh) - 96px);
           overflow-y: auto;
           overscroll-behavior: contain;
-          padding: 14px;
-          border-radius: 16px;
-          background: rgba(15, 23, 42, 0.96);
-          border: 1px solid rgba(148, 163, 184, 0.24);
-          box-shadow: 0 20px 48px rgba(2, 6, 23, 0.58);
-          backdrop-filter: blur(16px);
-          -webkit-backdrop-filter: blur(16px);
+          padding: 15px;
+          border-radius: 22px;
+          background: var(--glass-bg);
+          border: 1px solid var(--glass-border);
+          box-shadow: var(--glass-shadow), var(--glass-specular);
+          backdrop-filter: var(--glass-blur);
+          -webkit-backdrop-filter: var(--glass-blur);
         }
         .panel.open {
           display: block;
@@ -6137,21 +6386,22 @@ function bootstrapSessionRuntime(globalScope) {
         .brand-hdr {
           display: flex;
           align-items: center;
-          gap: 8px;
-          margin-bottom: 8px;
+          gap: 9px;
+          margin-bottom: 10px;
           cursor: grab;
           touch-action: none;
         }
         .drag-grip {
-          color: #64748b;
+          color: var(--ink-secondary);
+          opacity: 0.6;
           font-size: 13px;
           line-height: 1;
           flex: none;
           letter-spacing: -1px;
         }
         .brand-hdr-icon {
-          width: 30px;
-          height: 30px;
+          width: 32px;
+          height: 32px;
           flex: none;
         }
         .brand-hdr-icon svg {
@@ -6166,16 +6416,16 @@ function bootstrapSessionRuntime(globalScope) {
         .hdr-actions {
           display: inline-flex;
           align-items: center;
-          gap: 4px;
+          gap: 5px;
           flex: none;
         }
         .hdr-icon-btn {
-          width: 26px;
-          height: 26px;
-          border-radius: 7px;
-          border: 1px solid rgba(148, 163, 184, 0.2);
-          background: rgba(30, 41, 59, 0.8);
-          color: #cbd5e1;
+          width: 28px;
+          height: 28px;
+          border-radius: 999px;
+          border: 1px solid var(--border-subtle);
+          background: var(--control-bg);
+          color: var(--ink-secondary);
           font-size: 14px;
           line-height: 1;
           display: inline-flex;
@@ -6183,31 +6433,34 @@ function bootstrapSessionRuntime(globalScope) {
           justify-content: center;
           cursor: pointer;
           padding: 0;
+          transition: background-color 0.14s ease, color 0.14s ease;
         }
         .hdr-icon-btn:hover {
-          background: rgba(51, 65, 85, 0.95);
-          color: #ffffff;
+          background: var(--control-hover);
+          color: var(--ink-primary);
         }
         .hdr {
-          font-size: 12.5px;
-          letter-spacing: 0.02em;
-          color: #f8fafc;
+          font-size: 13.5px;
+          letter-spacing: -0.015em;
+          color: var(--ink-primary);
           font-weight: 700;
           line-height: 1.25;
         }
         .sub {
           font-size: 11px;
-          color: #94a3b8;
+          color: var(--ink-secondary);
           line-height: 1.35;
         }
         .sec {
-          border-top: 1px solid rgba(148, 163, 184, 0.14);
-          padding-top: 10px;
-          margin-top: 10px;
+          border-top: 1px solid var(--border-subtle);
+          padding-top: 9px;
+          margin-top: 9px;
         }
         .sec-lbl {
           font-size: 11px;
-          color: #94a3b8;
+          text-transform: uppercase;
+          letter-spacing: 0.04em;
+          color: var(--ink-secondary);
           margin-bottom: 6px;
           font-weight: 600;
         }
@@ -6218,28 +6471,77 @@ function bootstrapSessionRuntime(globalScope) {
           margin-bottom: 8px;
         }
         .acct {
-          padding: 5px 11px;
+          padding: 5px 12px;
           border-radius: 999px;
-          font-size: 12px;
+          font-size: 12.5px;
+          font-weight: 500;
           cursor: pointer;
-          background: rgba(51, 65, 85, 0.68);
-          color: #e2e8f0;
+          background: var(--control-bg);
+          color: var(--ink-primary);
           border: 1px solid transparent;
+          transition: background-color 0.14s ease;
+        }
+        .acct:hover {
+          background: var(--control-hover);
         }
         .acct.active {
-          background: rgba(0, 104, 255, 0.36);
-          border-color: #60a5fa;
-          color: #ffffff;
+          background: var(--accent-soft);
+          border-color: rgba(0, 104, 255, 0.42);
+          color: var(--accent-ink);
           font-weight: 600;
         }
         .row {
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 8px;
+          gap: 10px;
           font-size: 12.5px;
-          margin: 7px 0;
+          font-weight: 500;
+          margin: 5px 0;
+          padding: 5px 10px;
+          border-radius: 12px;
+          background: var(--surface-inset);
           cursor: pointer;
+        }
+        .ios-switch {
+          position: relative;
+          display: inline-flex;
+          align-items: center;
+          flex: none;
+        }
+        .ios-switch input {
+          position: absolute;
+          opacity: 0;
+          width: 42px;
+          height: 24px;
+          margin: 0;
+          cursor: pointer;
+        }
+        .ios-track {
+          width: 42px;
+          height: 24px;
+          border-radius: 999px;
+          background: rgba(148, 163, 184, 0.45);
+          position: relative;
+          transition: background-color 0.18s cubic-bezier(0.2, 0, 0, 1);
+          pointer-events: none;
+        }
+        .ios-thumb {
+          position: absolute;
+          top: 2px;
+          left: 2px;
+          width: 20px;
+          height: 20px;
+          border-radius: 50%;
+          background: #ffffff;
+          box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+          transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1);
+        }
+        .ios-switch input:checked + .ios-track {
+          background: #0068FF;
+        }
+        .ios-switch input:checked + .ios-track .ios-thumb {
+          transform: translateX(18px);
         }
         .btn-row {
           display: flex;
@@ -6252,13 +6554,13 @@ function bootstrapSessionRuntime(globalScope) {
         }
         .btn {
           width: 100%;
-          min-height: 36px;
-          padding: 8px 11px;
-          border-radius: 10px;
-          border: 1px solid rgba(148, 163, 184, 0.24);
-          background: rgba(30, 41, 59, 0.92);
-          color: #f1f5f9;
-          font-size: 12px;
+          min-height: 38px;
+          padding: 8px 12px;
+          border-radius: 12px;
+          border: 1px solid var(--border-subtle);
+          background: var(--control-bg);
+          color: var(--ink-primary);
+          font-size: 12.5px;
           font-weight: 600;
           cursor: pointer;
           margin-top: 6px;
@@ -6266,26 +6568,30 @@ function bootstrapSessionRuntime(globalScope) {
           align-items: center;
           justify-content: center;
           gap: 7px;
+          transition: background-color 0.14s ease, transform 0.1s ease;
         }
         .btn:hover {
-          background: rgba(51, 65, 85, 0.96);
+          background: var(--control-hover);
+        }
+        .btn:active {
+          transform: scale(0.985);
         }
         .btn.primary {
-          background: linear-gradient(135deg, #1a7cff 0%, #0068ff 100%);
-          border-color: rgba(147, 197, 253, 0.45);
+          background: #0068FF;
+          border-color: transparent;
           color: #ffffff;
-          box-shadow: 0 6px 18px rgba(0, 104, 255, 0.35);
+          box-shadow: 0 6px 18px rgba(0, 104, 255, 0.28);
         }
         .btn.primary:hover {
-          background: linear-gradient(135deg, #2584ff 0%, #005ce6 100%);
+          background: #0055D4;
         }
         .btn.danger {
-          border-color: rgba(239, 68, 68, 0.42);
-          color: #fca5a5;
-          background: rgba(127, 29, 29, 0.3);
+          border-color: var(--danger-border);
+          color: var(--danger-ink);
+          background: var(--danger-bg);
         }
         .btn.danger-solid {
-          border-color: rgba(248, 113, 113, 0.6);
+          border-color: transparent;
           color: #ffffff;
           background: #dc2626;
         }
@@ -6297,74 +6603,68 @@ function bootstrapSessionRuntime(globalScope) {
         .pin-form {
           margin-top: 8px;
           padding: 10px;
-          border-radius: 11px;
-          background: rgba(2, 6, 23, 0.55);
-          border: 1px solid rgba(148, 163, 184, 0.18);
+          border-radius: 14px;
+          background: var(--surface-inset);
+          border: 1px solid var(--border-subtle);
         }
         .pin-input {
           width: 100%;
-          padding: 8px 10px;
+          min-height: 40px;
+          padding: 8px 11px;
           margin-bottom: 6px;
-          border-radius: 8px;
-          border: 1px solid #334155;
-          background: #0f172a;
-          color: #f8fafc;
+          border-radius: 10px;
+          border: 1px solid var(--border-subtle);
+          background: var(--glass-opaque);
+          color: var(--ink-primary);
           font-size: 16px;
           outline: none;
           user-select: text;
           -webkit-user-select: text;
         }
         .pin-input:focus {
-          border-color: #38bdf8;
+          border-color: var(--accent);
         }
         .pin-feedback {
-          font-size: 11.5px;
+          font-size: 12px;
+          font-weight: 500;
           line-height: 1.35;
           margin-top: 6px;
           min-height: 0;
         }
         .pin-feedback.err {
-          color: #f87171;
+          color: var(--danger-ink);
         }
         .pin-feedback.ok {
-          color: #34d399;
+          color: var(--success-ink);
         }
         .wipe-confirm-box {
           margin-top: 6px;
-          padding: 9px;
-          border-radius: 10px;
-          background: rgba(127, 29, 29, 0.25);
-          border: 1px solid rgba(239, 68, 68, 0.35);
+          padding: 10px;
+          border-radius: 12px;
+          background: var(--danger-bg);
+          border: 1px solid var(--danger-border);
         }
         .wipe-confirm-lbl {
-          font-size: 11.5px;
-          color: #fecaca;
+          font-size: 12px;
+          color: var(--danger-ink);
           margin-bottom: 6px;
         }
         .hidden {
           display: none !important;
         }
-        input[type="checkbox"] {
-          accent-color: #0068ff;
-          width: 16px;
-          height: 16px;
-          cursor: pointer;
-          flex: none;
-        }
 
         /* Now-Playing Media Card & Transport Bar */
         .media-card {
           display: none;
-          width: min(340px, calc(100vw - 16px));
-          width: min(340px, calc(100dvw - 16px));
-          padding: 12px 13px;
-          border-radius: 16px;
-          background: rgba(15, 23, 42, 0.96);
-          border: 1px solid rgba(96, 165, 250, 0.34);
-          box-shadow: 0 18px 42px rgba(2, 6, 23, 0.56);
-          backdrop-filter: blur(16px);
-          -webkit-backdrop-filter: blur(16px);
-          color: #f8fafc;
+          width: min(344px, calc(100dvw - 16px));
+          padding: 13px 14px;
+          border-radius: 20px;
+          background: var(--glass-bg);
+          border: 1px solid var(--glass-border);
+          box-shadow: var(--glass-shadow), var(--glass-specular);
+          backdrop-filter: var(--glass-blur);
+          -webkit-backdrop-filter: var(--glass-blur);
+          color: var(--ink-primary);
         }
         .media-card.visible {
           display: block;
@@ -6377,12 +6677,12 @@ function bootstrapSessionRuntime(globalScope) {
           touch-action: none;
         }
         .mc-art {
-          width: 40px;
-          height: 40px;
-          border-radius: 10px;
+          width: 42px;
+          height: 42px;
+          border-radius: 11px;
           overflow: hidden;
-          background: rgba(30, 41, 59, 0.9);
-          border: 1px solid rgba(148, 163, 184, 0.22);
+          background: var(--surface-inset);
+          border: 1px solid var(--border-subtle);
           flex: none;
           display: flex;
           align-items: center;
@@ -6402,7 +6702,7 @@ function bootstrapSessionRuntime(globalScope) {
         .mc-title {
           font-size: 13px;
           font-weight: 600;
-          color: #f8fafc;
+          color: var(--ink-primary);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
@@ -6410,7 +6710,7 @@ function bootstrapSessionRuntime(globalScope) {
         }
         .mc-artist {
           font-size: 11.5px;
-          color: #93c5fd;
+          color: var(--accent-ink);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
@@ -6433,7 +6733,7 @@ function bootstrapSessionRuntime(globalScope) {
         }
         .mc-time {
           font-size: 11px;
-          color: #cbd5e1;
+          color: var(--ink-secondary);
           font-variant-numeric: tabular-nums;
           white-space: nowrap;
           flex: none;
@@ -6446,13 +6746,13 @@ function bootstrapSessionRuntime(globalScope) {
           margin-top: 9px;
         }
         .mc-btn {
-          min-width: 32px;
-          min-height: 32px;
+          min-width: 34px;
+          min-height: 34px;
           padding: 0 6px;
-          border-radius: 9px;
+          border-radius: 10px;
           border: 1px solid transparent;
           background: transparent;
-          color: #e2e8f0;
+          color: var(--ink-primary);
           display: inline-flex;
           align-items: center;
           justify-content: center;
@@ -6460,8 +6760,7 @@ function bootstrapSessionRuntime(globalScope) {
           transition: background-color 0.14s ease, color 0.14s ease;
         }
         .mc-btn:hover {
-          background: rgba(51, 65, 85, 0.72);
-          color: #ffffff;
+          background: var(--control-hover);
         }
         .mc-btn svg {
           width: 17px;
@@ -6470,29 +6769,29 @@ function bootstrapSessionRuntime(globalScope) {
           flex: none;
         }
         .mc-btn.mc-play {
-          min-width: 38px;
-          min-height: 38px;
+          min-width: 40px;
+          min-height: 40px;
           border-radius: 999px;
           background: #0068ff;
           color: #ffffff;
-          box-shadow: 0 6px 16px rgba(0, 104, 255, 0.42);
+          box-shadow: 0 6px 16px rgba(0, 104, 255, 0.34);
         }
         .mc-btn.mc-play:hover {
-          background: #1a7cff;
+          background: #0055d4;
         }
         .mc-btn.mc-rate {
-          font-size: 11px;
+          font-size: 11.5px;
           font-weight: 700;
           font-variant-numeric: tabular-nums;
-          background: rgba(30, 41, 59, 0.9);
-          border-color: rgba(148, 163, 184, 0.24);
-          padding: 0 7px;
+          background: var(--control-bg);
+          border-color: var(--border-subtle);
+          padding: 0 8px;
         }
         .mc-close {
-          min-width: 28px;
-          min-height: 28px;
-          border-radius: 8px;
-          color: #94a3b8;
+          min-width: 30px;
+          min-height: 30px;
+          border-radius: 999px;
+          color: var(--ink-secondary);
         }
 
         @media (pointer: coarse) {
@@ -6514,19 +6813,33 @@ function bootstrapSessionRuntime(globalScope) {
           }
         }
 
-        @media (max-width: 767.98px) {
+        @media (max-width: 599.98px) {
           .panel {
-            width: calc(100vw - 16px);
             width: calc(100dvw - 16px);
-            max-width: 340px;
+            max-width: 360px;
           }
           :host([data-mobile-pane="chat"]) .pill {
-            min-height: 34px;
+            min-height: 36px;
             padding: 4px 10px 4px 6px;
-            font-size: 11.5px;
+            font-size: 12px;
           }
           :host([data-mobile-pane="chat"]) .pill-slot {
             display: none;
+          }
+        }
+
+        @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+          .pill,
+          .panel,
+          .media-card {
+            background: var(--glass-opaque);
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+          }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .pill, .btn, .ios-track, .ios-thumb, .mc-btn, .hdr-icon-btn {
+            transition: none !important;
           }
         }
       </style>
@@ -6577,10 +6890,14 @@ function bootstrapSessionRuntime(globalScope) {
             <div class="sec">
               <label class="row" for="antiRecall">
                 <span>Xem tin thu hồi (Anti-Recall)</span>
-                <input type="checkbox" id="antiRecall" />
+                <span class="ios-switch">
+                  <input type="checkbox" id="antiRecall" />
+                  <span class="ios-track" aria-hidden="true"><span class="ios-thumb"></span></span>
+                </span>
               </label>
               <div class="row">
-                <span>Vault PIN Lock: <strong id="pinState">Off</strong></span>
+                <span>Vault PIN Lock</span>
+                <strong id="pinState">Off</strong>
               </div>
               <button type="button" class="btn" id="pinBtn">Set Local PIN</button>
               <div class="btn-row hidden" id="pinActiveRow">
@@ -6801,13 +7118,13 @@ function bootstrapSessionRuntime(globalScope) {
     const getDefaultPillAnchor = (vwHint) => {
       const isMobile =
         Boolean(mobileViewportMql && mobileViewportMql.matches) ||
-        (vwHint > 0 && vwHint < 768);
+        (vwHint > 0 && vwHint < 600);
       const isLogin = /\/login\.html$/i.test(window.location.pathname || '');
       if (isMobile) {
         if (!isLogin && (getRootMobilePane() || 'list') === 'chat') {
-          return { edgeX: 'right', offsetX: 10, edgeY: 'bottom', offsetY: 76 };
+          return { edgeX: 'right', offsetX: 12, edgeY: 'bottom', offsetY: 102 };
         }
-        return { edgeX: 'right', offsetX: 12, edgeY: 'bottom', offsetY: isLogin ? 18 : 66 };
+        return { edgeX: 'right', offsetX: 12, edgeY: 'bottom', offsetY: isLogin ? 18 : 78 };
       }
       if (isLogin) {
         return { edgeX: 'right', offsetX: 16, edgeY: 'bottom', offsetY: 18 };
@@ -8315,10 +8632,12 @@ function bootstrapSessionRuntime(globalScope) {
         (typeof window !== 'undefined' &&
           window.sessionStorage &&
           window.sessionStorage.getItem(MOBILE_LOGIN_NOTICE_DISMISS_KEY) === '1');
-      const show = !dismissed && detectMobileBrowser();
+      // Mobile, foldable & tablet webviews are natively supported via Apple HIG responsive UI.
+      const show = false;
+      void dismissed;
       host.style.display = show ? 'block' : 'none';
       host.setAttribute('data-visible', show ? 'true' : 'false');
-      const pillEl = document.getElementById('__olaz-multi-account-pill');
+      const pillEl = document.getElementById('__olaz-privacy-pill-host');
       if (pillEl) {
         pillEl.style.display = show ? 'none' : 'block';
       }

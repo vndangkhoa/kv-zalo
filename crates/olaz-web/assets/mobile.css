@@ -1,29 +1,180 @@
 /* ==========================================================================
- * KV Zalo Web — Responsive Mobile & Tablet Adaptation Stylesheet
- * Targets real Zalo Desktop 26.10.20 DOM selectors extracted from app.asar
- * (`login.html` + `index.html`) across 320px–767px phones & 768px–1023px tablets.
+ * KV Zalo Web & PWA — Apple HIG 2026 & Liquid Glass Design System
+ * Responsive across Compact Phone (<= 599.98px), Foldable Cover & Unfolded
+ * Inner Display (dual viewport segments + short landscape vertical controls),
+ * Tablet (600px–1023.98px), and Desktop (>= 1024px), in Light & Dark modes.
  * ========================================================================== */
 
 :root {
-  --kvzalo-brand: #0068ff;
-  --kvzalo-brand-soft: rgba(0, 104, 255, 0.08);
-  --kvzalo-brand-soft-hover: rgba(0, 104, 255, 0.15);
-  --kvzalo-selection-bg: rgba(0, 104, 255, 0.22);
-  --kvzalo-scrollbar-thumb: rgba(100, 116, 139, 0.42);
-  --kvzalo-scrollbar-track: transparent;
-  --kvzalo-bottom-nav-h: 54px;
+  color-scheme: light dark;
+  --kvz-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  --kvz-font-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+
+  /* Semantic Light Palette (Apple HIG surface hierarchy + Cobalt Blue accent) */
+  --kvz-bg-base: #F2F4F8;
+  --kvz-bg-surface: #FFFFFF;
+  --kvz-bg-elevated: #F7F9FC;
+  --kvz-bg-hover: rgba(11, 19, 36, 0.045);
+  --kvz-bg-active: rgba(0, 104, 255, 0.11);
+
+  --kvz-ink-primary: #0B1324;
+  --kvz-ink-secondary: #4B5565;
+  --kvz-ink-tertiary: #64748B;
+
+  --kvz-border-hairline: rgba(15, 23, 42, 0.09);
+  --kvz-border-strong: rgba(15, 23, 42, 0.18);
+
+  --kvz-accent: #0068FF;
+  --kvz-accent-hover: #0055D4;
+  --kvz-accent-ink: #0058D9;
+  --kvz-accent-soft: rgba(0, 104, 255, 0.10);
+  --kvz-accent-soft-hover: rgba(0, 104, 255, 0.18);
+  --kvz-selection-bg: rgba(0, 104, 255, 0.20);
+
+  /* Signal colors */
+  --kvz-success: #15803D;
+  --kvz-danger: #DC2626;
+  --kvz-warning: #B45309;
+
+  /* Liquid Glass (functional layer only: bars, docks, headers, sheets) */
+  --kvz-glass-bg: rgba(255, 255, 255, 0.76);
+  --kvz-glass-bg-elevated: rgba(255, 255, 255, 0.86);
+  --kvz-glass-opaque: #FFFFFF;
+  --kvz-glass-border: rgba(15, 23, 42, 0.10);
+  --kvz-glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.92);
+  --kvz-glass-shadow: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(15, 23, 42, 0.06);
+  --kvz-glass-blur: blur(26px) saturate(1.45);
+
+  /* Radii & Layout Metrics */
+  --kvz-radius-card: 24px;
+  --kvz-radius-sheet: 22px;
+  --kvz-radius-control: 12px;
+  --kvz-radius-pill: 999px;
+  --kvz-dock-h: 58px;
+  --kvz-dock-inset-x: 12px;
+  --kvz-dock-inset-y: 8px;
+  --kvz-scrollbar-thumb: rgba(100, 116, 139, 0.36);
+  --kvz-scrollbar-track: transparent;
 }
 
-body.dark {
-  --kvzalo-brand-soft: rgba(56, 189, 248, 0.14);
-  --kvzalo-brand-soft-hover: rgba(56, 189, 248, 0.24);
-  --kvzalo-selection-bg: rgba(56, 189, 248, 0.28);
-  --kvzalo-scrollbar-thumb: rgba(148, 163, 184, 0.36);
+@media (prefers-color-scheme: dark) {
+  :root {
+    --kvz-bg-base: #0A0E17;
+    --kvz-bg-surface: #111722;
+    --kvz-bg-elevated: #192231;
+    --kvz-bg-hover: rgba(255, 255, 255, 0.06);
+    --kvz-bg-active: rgba(77, 155, 255, 0.18);
+
+    --kvz-ink-primary: #F5F7FA;
+    --kvz-ink-secondary: #A3B1C6;
+    --kvz-ink-tertiary: #8B9BB2;
+
+    --kvz-border-hairline: rgba(255, 255, 255, 0.11);
+    --kvz-border-strong: rgba(255, 255, 255, 0.22);
+
+    --kvz-accent: #0068FF;
+    --kvz-accent-hover: #247EFF;
+    --kvz-accent-ink: #60A5FA;
+    --kvz-accent-soft: rgba(56, 189, 248, 0.15);
+    --kvz-accent-soft-hover: rgba(56, 189, 248, 0.24);
+    --kvz-selection-bg: rgba(56, 189, 248, 0.28);
+
+    --kvz-success: #34D399;
+    --kvz-danger: #FF5A5F;
+    --kvz-warning: #FBBF24;
+
+    --kvz-glass-bg: rgba(22, 30, 46, 0.78);
+    --kvz-glass-bg-elevated: rgba(25, 34, 49, 0.88);
+    --kvz-glass-opaque: #141C2B;
+    --kvz-glass-border: rgba(255, 255, 255, 0.12);
+    --kvz-glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+    --kvz-glass-shadow: 0 16px 40px rgba(2, 6, 23, 0.55), 0 2px 10px rgba(2, 6, 23, 0.35);
+    --kvz-scrollbar-thumb: rgba(148, 163, 184, 0.34);
+  }
 }
 
-/* Preserve readable text selection on message & content copy (never user-select:none on prose) */
+body.dark,
+html[data-kvzalo-theme="dark"],
+body[data-theme="dark"] {
+  color-scheme: dark;
+  --kvz-bg-base: #0A0E17;
+  --kvz-bg-surface: #111722;
+  --kvz-bg-elevated: #192231;
+  --kvz-bg-hover: rgba(255, 255, 255, 0.06);
+  --kvz-bg-active: rgba(77, 155, 255, 0.18);
+
+  --kvz-ink-primary: #F5F7FA;
+  --kvz-ink-secondary: #A3B1C6;
+  --kvz-ink-tertiary: #8B9BB2;
+
+  --kvz-border-hairline: rgba(255, 255, 255, 0.11);
+  --kvz-border-strong: rgba(255, 255, 255, 0.22);
+
+  --kvz-accent-ink: #60A5FA;
+  --kvz-accent-soft: rgba(56, 189, 248, 0.15);
+  --kvz-accent-soft-hover: rgba(56, 189, 248, 0.24);
+  --kvz-selection-bg: rgba(56, 189, 248, 0.28);
+
+  --kvz-success: #34D399;
+  --kvz-danger: #FF5A5F;
+  --kvz-warning: #FBBF24;
+
+  --kvz-glass-bg: rgba(22, 30, 46, 0.78);
+  --kvz-glass-bg-elevated: rgba(25, 34, 49, 0.88);
+  --kvz-glass-opaque: #141C2B;
+  --kvz-glass-border: rgba(255, 255, 255, 0.12);
+  --kvz-glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+  --kvz-glass-shadow: 0 16px 40px rgba(2, 6, 23, 0.55), 0 2px 10px rgba(2, 6, 23, 0.35);
+  --kvz-scrollbar-thumb: rgba(148, 163, 184, 0.34);
+}
+
+html[data-kvzalo-theme="light"] body:not(.dark) {
+  color-scheme: light;
+}
+
+/* Accessibility fallbacks: Reduce Transparency & Increase Contrast */
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  body.dark {
+    --kvz-glass-bg: var(--kvz-glass-opaque);
+    --kvz-glass-bg-elevated: var(--kvz-glass-opaque);
+    --kvz-glass-blur: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --kvz-glass-bg: var(--kvz-glass-opaque);
+    --kvz-glass-bg-elevated: var(--kvz-glass-opaque);
+    --kvz-glass-blur: none;
+    --kvz-border-hairline: rgba(15, 23, 42, 0.30);
+    --kvz-glass-border: rgba(15, 23, 42, 0.34);
+    --kvz-ink-secondary: #1E293B;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --kvz-border-hairline: rgba(255, 255, 255, 0.32);
+      --kvz-glass-border: rgba(255, 255, 255, 0.36);
+      --kvz-ink-secondary: #E2E8F0;
+    }
+  }
+}
+
+/* ==========================================================================
+ * 1. Global Typography, Selection, Scrollbars & Chrome Cleanup
+ * ========================================================================== */
+
+html,
+body {
+  font-family: var(--kvz-font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
 ::selection {
-  background: var(--kvzalo-selection-bg);
+  background: var(--kvz-selection-bg);
 }
 
 .chat-message .card,
@@ -36,7 +187,25 @@ body.dark {
   user-select: text;
 }
 
-/* Standard themed scrollbars without hiding scroll indicators */
+/* Tabular numerals on timestamps, unread badges, and duration counters */
+.conv-item-title__time,
+.item-timestamp,
+.conv-unread,
+.badge,
+.card-send-time,
+.message-view__item__time {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Accessible focus ring for keyboard navigation */
+button:focus-visible,
+a:focus-visible,
+[role="button"]:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--kvz-accent);
+  outline-offset: 2px;
+}
+
 #conversationListId,
 .message-view__scroll,
 .zl-modal__dialog-body,
@@ -44,7 +213,7 @@ body.dark {
 .login-layout,
 .chat-input-scrollable {
   scrollbar-width: thin;
-  scrollbar-color: var(--kvzalo-scrollbar-thumb) var(--kvzalo-scrollbar-track);
+  scrollbar-color: var(--kvz-scrollbar-thumb) var(--kvz-scrollbar-track);
 }
 
 @supports not (scrollbar-color: auto) {
@@ -56,26 +225,17 @@ body.dark {
     width: 6px;
     height: 6px;
   }
-
   #conversationListId::-webkit-scrollbar-thumb,
   .message-view__scroll::-webkit-scrollbar-thumb,
   .zl-modal__dialog-body::-webkit-scrollbar-thumb,
   .zlogin-layout::-webkit-scrollbar-thumb,
   .login-layout::-webkit-scrollbar-thumb {
-    background: var(--kvzalo-scrollbar-thumb);
+    background: var(--kvz-scrollbar-thumb);
     border-radius: 999px;
-  }
-
-  #conversationListId::-webkit-scrollbar-track,
-  .message-view__scroll::-webkit-scrollbar-track,
-  .zl-modal__dialog-body::-webkit-scrollbar-track,
-  .zlogin-layout::-webkit-scrollbar-track,
-  .login-layout::-webkit-scrollbar-track {
-    background: var(--kvzalo-scrollbar-track);
   }
 }
 
-/* Hide non-functional Electron desktop window minimize/close chrome in Web & PWA mode */
+/* Hide non-functional Electron desktop window controls in Browser & PWA */
 .login-title-bar__hide-icon,
 .login-title-bar__close-icon,
 .login-title-bar__maximize-icon,
@@ -89,55 +249,237 @@ body.dark {
   display: none !important;
 }
 
-/* Mobile "<- Chats" Back Button — hidden on tablet & desktop (>= 768px) */
+/* PWA Desktop Window Controls Overlay titlebar accommodation */
+@media (display-mode: window-controls-overlay) {
+  #main-tab,
+  #header,
+  .login-title-bar {
+    padding-top: max(6px, env(titlebar-area-height, 0px)) !important;
+  }
+}
+
+/* Apple-style monochrome chevron Back button (visible only on compact mobile chat pane) */
 .kvzalo-mobile-back-btn {
   display: none;
   min-inline-size: 44px;
   min-block-size: 44px;
   min-width: 44px;
   min-height: 44px;
-  padding: 0 10px;
-  margin-right: 6px;
+  padding: 0 10px 0 6px;
+  margin-right: 4px;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  border-radius: 10px;
+  gap: 2px;
+  border-radius: var(--kvz-radius-pill);
   font-family: inherit;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
   line-height: 1;
-  color: var(--kvzalo-brand, #0068ff);
-  background: var(--kvzalo-brand-soft, rgba(0, 104, 255, 0.08));
+  color: var(--kvz-accent-ink, #0068ff);
+  background: transparent;
   border: none;
   cursor: pointer;
   flex: none;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.16s ease, transform 0.12s ease;
 }
 
-.kvzalo-mobile-back-btn:hover,
+.kvzalo-mobile-back-btn:hover {
+  background: var(--kvz-accent-soft);
+}
+
 .kvzalo-mobile-back-btn:active {
-  background: var(--kvzalo-brand-soft-hover, rgba(0, 104, 255, 0.15));
-}
-
-.kvzalo-mobile-back-btn:focus-visible {
-  outline: 2px solid var(--kvzalo-brand, #0068ff);
-  outline-offset: 2px;
+  background: var(--kvz-accent-soft-hover);
+  transform: scale(0.96);
 }
 
 .kvzalo-mobile-back-btn svg {
   display: block;
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   flex: none;
 }
 
 /* ==========================================================================
- * 1. Global Input Zoom Prevention & Coarse Pointer Touch Ergonomics
+ * 2. Universal Apple-Style Login Surface (`login.html` across all sizes)
+ * ========================================================================== */
+
+body.PC:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page),
+body:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
+  background:
+    radial-gradient(ellipse 90% 60% at 50% -10%, rgba(0, 104, 255, 0.12), transparent 65%),
+    var(--kvz-bg-base) !important;
+  color: var(--kvz-ink-primary);
+}
+
+body.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page),
+body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
+  background:
+    radial-gradient(ellipse 90% 60% at 50% -10%, rgba(0, 104, 255, 0.22), transparent 65%),
+    var(--kvz-bg-base) !important;
+}
+
+.zlogin-layout,
+.login-layout {
+  background: transparent !important;
+}
+
+.zlogin-layout .body,
+.zlogin-layout .body-container,
+.zlogin-layout .card,
+.login-page-wrap,
+.login-qr-page,
+.login-page__content,
+.login-container-in-tabs,
+.forget-password-page,
+.security-question-screen,
+.network-comp--no-network-screen .body {
+  border-radius: var(--kvz-radius-card) !important;
+  border: 1px solid var(--kvz-border-hairline) !important;
+  box-shadow: var(--kvz-glass-shadow) !important;
+  background: var(--kvz-bg-surface) !important;
+  color: var(--kvz-ink-primary);
+}
+
+.login-qr__frame-qr,
+.qr-container,
+#qrcode-container {
+  border-radius: 18px !important;
+  padding: 12px !important;
+  background: #FFFFFF !important;
+  border: 1px solid rgba(15, 23, 42, 0.08) !important;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06) !important;
+}
+
+.login-page__header,
+.sigin-title,
+.login-qr-page .title > div {
+  font-weight: 700 !important;
+  letter-spacing: -0.02em;
+  color: var(--kvz-ink-primary);
+}
+
+.login-page__content .tab-bar {
+  border-radius: 14px;
+  padding: 3px;
+  background: var(--kvz-bg-elevated);
+}
+
+.login-page__content .tab-bar > .tab-bar-item {
+  border-radius: 11px;
+  min-height: 40px;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.zlogin-layout .btn,
+.login-page__content .btn,
+.login-page__content button[type="submit"] {
+  min-height: 46px;
+  border-radius: var(--kvz-radius-control) !important;
+  font-weight: 600;
+}
+
+/* ==========================================================================
+ * 3. Desktop & Wide Workspace Refinement (>= 1024px)
+ *    macOS Split-View aesthetic: crisp 1px dividers, rounded selection cards,
+ *    Liquid Glass chat header, floating capsule composer.
+ * ========================================================================== */
+
+@media (min-width: 1024px) {
+  body:has(#container) {
+    background: var(--kvz-bg-base);
+  }
+
+  #main-tab,
+  .nav__tabs {
+    border-right: 1px solid var(--kvz-border-hairline) !important;
+    backdrop-filter: var(--kvz-glass-blur);
+    -webkit-backdrop-filter: var(--kvz-glass-blur);
+  }
+
+  #main-tab .leftbar-tab,
+  #main-tab .nav__tabs__bottom__btn {
+    border-radius: 12px !important;
+    margin-inline: 8px !important;
+    transition: background-color 0.15s ease, transform 0.12s ease;
+  }
+
+  #main-tab .leftbar-tab:hover,
+  #main-tab .nav__tabs__bottom__btn:hover {
+    background: var(--kvz-bg-hover) !important;
+  }
+
+  #nav,
+  nav#sidebarNav {
+    border-right: 1px solid var(--kvz-border-hairline) !important;
+  }
+
+  .conv-item,
+  .msg-item {
+    border-radius: 12px !important;
+    margin: 2px 8px !important;
+    transition: background-color 0.14s ease;
+  }
+
+  .conv-item:hover,
+  .msg-item:hover {
+    background: var(--kvz-bg-hover);
+  }
+
+  .conv-item.selected,
+  .msg-item.selected {
+    background: var(--kvz-bg-active) !important;
+  }
+
+  #contact-search .group-search,
+  #contact-search input {
+    border-radius: var(--kvz-radius-pill) !important;
+  }
+
+  #header {
+    border-bottom: 1px solid var(--kvz-border-hairline) !important;
+    backdrop-filter: blur(20px) saturate(1.3);
+    -webkit-backdrop-filter: blur(20px) saturate(1.3);
+  }
+
+  .chat-message .card,
+  .chat-item .card {
+    border-radius: 16px !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  }
+
+  #container main > aside,
+  aside.compact-chat-info,
+  #chatInfo {
+    border-left: 1px solid var(--kvz-border-hairline) !important;
+  }
+
+  .zl-modal__dialog,
+  .zl-fl-dlg > .zl-fl-dlg__paper,
+  .zl-dlg-paper,
+  .modal-dialog {
+    border-radius: 20px !important;
+    border: 1px solid var(--kvz-border-hairline) !important;
+    box-shadow: var(--kvz-glass-shadow) !important;
+    overflow: hidden;
+  }
+
+  .popover-v2,
+  .popover-v3,
+  .zmenu-body,
+  .zl-dropdown {
+    border-radius: 14px !important;
+    border: 1px solid var(--kvz-border-hairline) !important;
+    box-shadow: var(--kvz-glass-shadow) !important;
+  }
+}
+
+/* ==========================================================================
+ * 4. Input Zoom Prevention & Coarse-Pointer 44pt Touch Floor
  * ========================================================================== */
 
 @media (max-width: 767.98px), (pointer: coarse) {
-  /* Prevent iOS Safari & mobile browser auto-zoom (<16px) on focus */
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
   textarea,
   select,
@@ -168,15 +510,17 @@ body.dark {
 
   #contact-search .group-search,
   #contact-search-input {
-    min-height: 40px;
+    min-height: 42px;
   }
 }
 
 /* ==========================================================================
- * 2. Phones (<= 767.98px): Viewport Guardrails, Login Page & Master-Detail Chat
+ * 5. Compact Phone & Foldable Cover Display (<= 599.98px)
+ *    Single-pane Master-Detail across Messages, Contacts, and Cloud/Tools,
+ *    with Floating Liquid Glass Bottom Tab Dock + Sticky Glass Chat Header.
  * ========================================================================== */
 
-@media (max-width: 767.98px) {
+@media (max-width: 599.98px) {
   html,
   body {
     width: 100% !important;
@@ -191,9 +535,7 @@ body.dark {
     text-size-adjust: 100%;
   }
 
-  /* ------------------------------------------------------------------------
-   * 2A. Responsive Login Page (`login.html`: 320px–767px Portrait & Landscape)
-   * ------------------------------------------------------------------------ */
+  /* --- 5A. Login Page on Compact Mobile (320px–599px) --- */
 
   body.PC,
   body:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
@@ -238,7 +580,7 @@ body.dark {
     overflow-x: clip !important;
     overscroll-behavior: contain;
     padding: max(16px, env(safe-area-inset-top, 0px)) 14px
-      calc(76px + env(safe-area-inset-bottom, 0px)) 14px !important;
+      calc(84px + env(safe-area-inset-bottom, 0px)) 14px !important;
     box-sizing: border-box !important;
   }
 
@@ -248,7 +590,7 @@ body.dark {
   }
 
   .login-title-bar__setting-button {
-    top: max(4px, env(safe-area-inset-top, 0px)) !important;
+    top: max(6px, env(safe-area-inset-top, 0px)) !important;
     z-index: 20;
   }
 
@@ -264,17 +606,16 @@ body.dark {
   .network-comp--no-network-screen .body {
     width: min(100%, 400px) !important;
     min-width: 0 !important;
-    max-width: calc(100vw - 24px) !important;
     max-width: calc(100dvw - 24px) !important;
     height: auto !important;
     margin-inline: auto !important;
-    border-radius: 16px;
+    border-radius: 22px !important;
     box-sizing: border-box !important;
   }
 
   .login-qr-page {
-    padding: 20px 14px 28px !important;
-    gap: 20px !important;
+    padding: 22px 16px 26px !important;
+    gap: 18px !important;
   }
 
   .login-page__content {
@@ -282,13 +623,12 @@ body.dark {
     top: auto !important;
   }
 
-  /* Fluid login typography (clamp max <= 2.5x min) & Vietnamese wrap safety */
   .login-page__header,
   .sigin-title,
   .login-failed-title,
   .login-qr-page .title > div {
-    font-size: clamp(1.05rem, 0.95rem + 1.2vw, 1.375rem) !important;
-    line-height: 1.35 !important;
+    font-size: clamp(1.1rem, 0.98rem + 1.2vw, 1.4rem) !important;
+    line-height: 1.3 !important;
     text-align: center;
     overflow-wrap: anywhere;
   }
@@ -304,7 +644,7 @@ body.dark {
   .onboard__page__content__title,
   .onboard__page__content__desc,
   .register-desc {
-    font-size: clamp(0.875rem, 0.8rem + 0.5vw, 1.05rem) !important;
+    font-size: clamp(0.9rem, 0.84rem + 0.4vw, 1.05rem) !important;
     line-height: 1.45 !important;
     max-width: 100% !important;
     overflow-wrap: anywhere;
@@ -318,12 +658,11 @@ body.dark {
     box-sizing: border-box !important;
   }
 
-  /* Responsive QR frame & image scaling */
   .qr-container,
   #qrcode-container,
   .login-qr__frame-qr {
-    width: min(230px, 66vw) !important;
-    max-width: min(230px, 66vw) !important;
+    width: min(232px, 64vw) !important;
+    max-width: min(232px, 64vw) !important;
     height: auto !important;
     aspect-ratio: 1 / 1;
     margin-inline: auto !important;
@@ -336,7 +675,7 @@ body.dark {
   #qrcode-img,
   .qr-guide__img {
     width: 100% !important;
-    max-width: min(230px, 66vw) !important;
+    max-width: min(232px, 64vw) !important;
     height: auto !important;
     aspect-ratio: 1 / 1;
     display: block !important;
@@ -350,11 +689,12 @@ body.dark {
     inset: -6px !important;
     width: auto !important;
     height: auto !important;
+    border-radius: 16px;
   }
 
   .input-phone-v2 {
     max-height: none !important;
-    min-height: 44px;
+    min-height: 46px;
     align-items: center;
   }
 
@@ -367,11 +707,7 @@ body.dark {
     padding-inline: 8px !important;
   }
 
-  /* ------------------------------------------------------------------------
-   * 2B. Responsive Main Chat App (`index.html`): Single-Pane Master-Detail
-   * Controlled by `html[data-kvzalo-mobile-pane="list" | "chat"]`
-   * (defaults to `"list"` when unset).
-   * ------------------------------------------------------------------------ */
+  /* --- 5B. Main App (`index.html`): Master-Detail + Liquid Glass Tab Dock --- */
 
   body:has(#container) {
     --nav-width: 100vw !important;
@@ -386,6 +722,7 @@ body.dark {
   #sidebarNav > .flx-cell,
   .conv-list-compact,
   .conv-list-semi-compact,
+  .contact-tab-v2,
   .contact-tab-v2 > .menu-contact,
   .cloud-tool-sidebar,
   #container > main,
@@ -411,15 +748,13 @@ body.dark {
     overflow: hidden !important;
   }
 
-  /* Hide desktop column resize handle & desktop window drag bars on phones */
   #resize-handle,
   .titlebar,
   .title-drag {
     display: none !important;
   }
 
-  /* --- PANE = "list" (default when attribute is unset or "list") --- */
-
+  /* LIST PANE (Messages, Contacts, Cloud/Tools) */
   html:not([data-kvzalo-mobile-pane="chat"]) #nav,
   html:not([data-kvzalo-mobile-pane="chat"]) nav#sidebarNav {
     display: flex !important;
@@ -434,7 +769,9 @@ body.dark {
 
   html:not([data-kvzalo-mobile-pane="chat"]) #sidebarNav > .flx-cell,
   html:not([data-kvzalo-mobile-pane="chat"]) #conversationListId,
-  html:not([data-kvzalo-mobile-pane="chat"]) .conv-list {
+  html:not([data-kvzalo-mobile-pane="chat"]) .conv-list,
+  html:not([data-kvzalo-mobile-pane="chat"]) .contact-tab-v2 > .menu-contact,
+  html:not([data-kvzalo-mobile-pane="chat"]) .cloud-tool-sidebar {
     width: 100% !important;
     max-width: 100% !important;
     min-width: 0 !important;
@@ -443,58 +780,63 @@ body.dark {
   html:not([data-kvzalo-mobile-pane="chat"]) #sidebarNav > .flx-cell {
     flex: 1 1 auto !important;
     padding-top: env(safe-area-inset-top, 0px) !important;
-    padding-bottom: calc(var(--kvzalo-bottom-nav-h) + env(safe-area-inset-bottom, 0px)) !important;
+    padding-bottom: calc(var(--kvz-dock-h) + var(--kvz-dock-inset-y) + 14px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
-  html:not([data-kvzalo-mobile-pane="chat"]) #conversationListId {
-    padding-bottom: calc(var(--kvzalo-bottom-nav-h) + env(safe-area-inset-bottom, 0px)) !important;
+  html:not([data-kvzalo-mobile-pane="chat"]) #conversationListId,
+  html:not([data-kvzalo-mobile-pane="chat"]) .contact-tab-v2 > .menu-contact,
+  html:not([data-kvzalo-mobile-pane="chat"]) .cloud-tool-sidebar {
+    padding-bottom: calc(var(--kvz-dock-h) + var(--kvz-dock-inset-y) + 18px + env(safe-area-inset-bottom, 0px)) !important;
     overscroll-behavior: contain;
   }
 
-  /* Sleek Bottom Navigation Bar in "list" mode — horizontally distributes Avatar, Tabs & Tools */
+  /* Floating Liquid Glass Bottom Tab Dock (Apple HIG Tab Bar) */
   html:not([data-kvzalo-mobile-pane="chat"]) #main-tab,
   html:not([data-kvzalo-mobile-pane="chat"]) .nav__tabs {
     position: fixed !important;
-    left: 0 !important;
-    right: 0 !important;
-    bottom: var(--kvzalo-vv-offset, 0px) !important;
+    left: max(var(--kvz-dock-inset-x), env(safe-area-inset-left, 0px)) !important;
+    right: max(var(--kvz-dock-inset-x), env(safe-area-inset-right, 0px)) !important;
+    bottom: calc(var(--kvz-dock-inset-y) + var(--kvzalo-vv-offset, 0px) + env(safe-area-inset-bottom, 0px)) !important;
     top: auto !important;
     margin: 0 !important;
-    padding: 0 8px env(safe-area-inset-bottom, 0px) 8px !important;
-    width: 100% !important;
-    max-width: 100dvw !important;
-    height: calc(var(--kvzalo-bottom-nav-h) + env(safe-area-inset-bottom, 0px)) !important;
+    padding: 4px 10px !important;
+    width: auto !important;
+    max-width: calc(100dvw - 24px) !important;
+    height: var(--kvz-dock-h) !important;
+    border-radius: var(--kvz-radius-pill) !important;
+    background: var(--kvz-glass-bg) !important;
+    border: 1px solid var(--kvz-glass-border) !important;
+    box-shadow: var(--kvz-glass-shadow), var(--kvz-glass-specular) !important;
+    backdrop-filter: var(--kvz-glass-blur) !important;
+    -webkit-backdrop-filter: var(--kvz-glass-blur) !important;
     display: flex !important;
     flex-direction: row !important;
     justify-content: space-between !important;
     align-items: center !important;
     z-index: 900 !important;
     overflow: visible !important;
-    box-shadow: 0 -2px 14px rgba(15, 23, 42, 0.16);
   }
 
-  /* React fragment first-child: unwrap avatar + top tabs into a horizontal flex line */
   html:not([data-kvzalo-mobile-pane="chat"]) #main-tab > div:first-child {
     display: flex !important;
     flex-direction: row !important;
     align-items: center !important;
     justify-content: flex-start !important;
-    height: var(--kvzalo-bottom-nav-h) !important;
+    height: 50px !important;
     flex: 1 1 auto !important;
     min-width: 0 !important;
     margin: 0 !important;
     padding: 0 !important;
-    gap: 4px !important;
+    gap: 2px !important;
   }
 
-  /* User profile avatar inside bottom bar: cleanly centered, unclipped 34px round avatar */
   html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .nav__tabs__zalo {
-    height: var(--kvzalo-bottom-nav-h) !important;
-    max-height: var(--kvzalo-bottom-nav-h) !important;
+    height: 44px !important;
+    max-height: 44px !important;
     width: 44px !important;
     min-width: 44px !important;
     padding: 0 !important;
-    margin: 0 2px !important;
+    margin: 0 2px 0 0 !important;
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
@@ -520,8 +862,6 @@ body.dark {
     top: 0 !important;
   }
 
-  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .nav__tabs__zalo .avatar img,
-  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .nav__tabs__zalo #avatar img,
   html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .nav__tabs__zalo img {
     width: 32px !important;
     height: 32px !important;
@@ -529,6 +869,7 @@ body.dark {
     object-fit: cover !important;
     display: block !important;
     margin: 0 auto !important;
+    border: 1.5px solid var(--kvz-glass-border);
   }
 
   html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .nav__tabs__top {
@@ -536,7 +877,7 @@ body.dark {
     flex-direction: row !important;
     align-items: center !important;
     justify-content: space-around !important;
-    height: var(--kvzalo-bottom-nav-h) !important;
+    height: 50px !important;
     flex: 1 1 auto !important;
     min-width: 0 !important;
     margin: 0 !important;
@@ -548,10 +889,10 @@ body.dark {
     flex-direction: row !important;
     align-items: center !important;
     justify-content: flex-end !important;
-    height: var(--kvzalo-bottom-nav-h) !important;
+    height: 50px !important;
     flex: 0 0 auto !important;
     margin: 0 !important;
-    padding: 0 2px 0 0 !important;
+    padding: 0 !important;
     gap: 2px !important;
   }
 
@@ -563,20 +904,28 @@ body.dark {
     width: auto !important;
     flex: 0 0 auto !important;
     margin: 0 !important;
-    padding: 0 6px !important;
+    padding: 0 8px !important;
+    border-radius: var(--kvz-radius-pill) !important;
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
+    transition: background-color 0.16s ease, transform 0.12s ease;
   }
 
-  /* On narrow phone screens (<= 520px), hide desktop-only bottom tools (capture/briefcase), keeping Settings */
-  @media (max-width: 520px) {
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .leftbar-tab.selected,
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .leftbar-tab[aria-selected="true"] {
+    background: var(--kvz-accent-soft) !important;
+    color: var(--kvz-accent-ink) !important;
+  }
+
+  /* On ultra-narrow cover displays (<= 400px), keep Settings only in trailing utility slot */
+  @media (max-width: 420px) {
     html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .nav__tabs__bottom .nav__tabs__bottom__btn:not(:last-child) {
       display: none !important;
     }
   }
 
-  /* Hide chat pane while browsing conversation list on mobile */
+  /* Hide detail pane while browsing list pane */
   html:not([data-kvzalo-mobile-pane="chat"]) #container > main,
   html:not([data-kvzalo-mobile-pane="chat"]) #chatView,
   html:not([data-kvzalo-mobile-pane="chat"]) #chatViewContainer,
@@ -584,8 +933,7 @@ body.dark {
     display: none !important;
   }
 
-  /* --- PANE = "chat" (active conversation thread open on mobile) --- */
-
+  /* DETAIL PANE (Active Chat / Contact Detail / Cloud Tool Detail) */
   html[data-kvzalo-mobile-pane="chat"] #nav,
   html[data-kvzalo-mobile-pane="chat"] nav#sidebarNav,
   html[data-kvzalo-mobile-pane="chat"] #main-tab {
@@ -599,7 +947,6 @@ body.dark {
     display: flex !important;
     flex-direction: column !important;
     width: 100% !important;
-    max-width: 100vw !important;
     max-width: 100dvw !important;
     height: var(--kvzalo-vv-height, 100dvh) !important;
     flex: 1 1 100% !important;
@@ -619,13 +966,15 @@ body.dark {
     display: inline-flex;
   }
 
-  /* Conversation row ergonomics & clean single-line truncation */
+  /* Conversation & Contact List Items */
   .conv-item,
   .msg-item {
-    min-height: 64px;
+    min-height: 68px;
     min-width: 0 !important;
-    max-width: calc(100% - 12px);
-    margin-inline: 6px !important;
+    max-width: calc(100% - 16px);
+    margin: 2px 8px !important;
+    border-radius: 14px !important;
+    padding-inline: 10px !important;
   }
 
   .conv-item-title__name,
@@ -640,19 +989,30 @@ body.dark {
   }
 
   #contact-search {
-    padding-inline: 12px !important;
+    padding: 8px 12px !important;
   }
 
-  /* Active Chat Header */
-  #header {
+  #contact-search .group-search {
+    border-radius: var(--kvz-radius-pill) !important;
+  }
+
+  /* Sticky Liquid Glass Chat Header */
+  #header,
+  .contact-tab-v2 main header,
+  .card-list-wrapper header {
     display: flex !important;
     align-items: center !important;
-    min-height: calc(54px + env(safe-area-inset-top, 0px)) !important;
+    min-height: calc(56px + env(safe-area-inset-top, 0px)) !important;
     height: auto !important;
-    padding: max(6px, env(safe-area-inset-top, 0px)) 8px 6px 8px !important;
+    padding: max(6px, env(safe-area-inset-top, 0px)) 10px 6px 6px !important;
     gap: 4px;
     width: 100% !important;
     box-sizing: border-box !important;
+    background: var(--kvz-glass-bg) !important;
+    border-bottom: 1px solid var(--kvz-glass-border) !important;
+    backdrop-filter: var(--kvz-glass-blur) !important;
+    -webkit-backdrop-filter: var(--kvz-glass-blur) !important;
+    z-index: 20;
   }
 
   #header .header-title,
@@ -665,7 +1025,6 @@ body.dark {
     white-space: nowrap !important;
   }
 
-  /* Message Bubbles, Embedded Cards & Media */
   .message-view__scroll {
     overscroll-behavior: contain;
   }
@@ -675,9 +1034,10 @@ body.dark {
   .audio-expired {
     max-width: min(84vw, 520px) !important;
     min-width: 0 !important;
+    border-radius: 18px !important;
     overflow-wrap: break-word !important;
     word-break: break-word !important;
-    font-size: clamp(0.875rem, 0.85rem + 0.3vw, 1rem);
+    font-size: clamp(0.9375rem, 0.9rem + 0.25vw, 1.0625rem);
     line-height: 1.45;
     box-sizing: border-box !important;
   }
@@ -699,6 +1059,7 @@ body.dark {
     width: min(100%, 340px) !important;
     min-width: 0 !important;
     max-width: calc(100dvw - 28px) !important;
+    border-radius: 16px !important;
     box-sizing: border-box !important;
   }
 
@@ -710,11 +1071,11 @@ body.dark {
   #messageView video {
     max-width: 100% !important;
     height: auto !important;
-    border-radius: 10px;
+    border-radius: 14px;
     display: block;
   }
 
-  /* Chat Composer & Horizontally Scrollable Toolbar */
+  /* Chat Composer & Horizontally Scrollable Rich Toolbar */
   #chat-box-input-container-id,
   .chat-box-input-container,
   #chat-input-container,
@@ -728,7 +1089,11 @@ body.dark {
   #chat-box-input-container-id,
   .chat-box-input-container,
   #chatInput:last-child {
-    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+    padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)) !important;
+    background: var(--kvz-glass-bg) !important;
+    border-top: 1px solid var(--kvz-glass-border) !important;
+    backdrop-filter: var(--kvz-glass-blur);
+    -webkit-backdrop-filter: var(--kvz-glass-blur);
   }
 
   .chat-box-bar,
@@ -746,9 +1111,10 @@ body.dark {
     margin-right: 8px !important;
     min-width: 44px;
     min-height: 44px;
+    border-radius: 999px !important;
   }
 
-  /* Right Info Drawer & Modals Overlay Full-Width Cleanly on Phones */
+  /* Full-Screen Overlay Info Drawer & Apple Sheet Modals */
   #container main > aside,
   aside.compact-chat-info,
   #chatInfo,
@@ -761,14 +1127,15 @@ body.dark {
     height: 100vh !important;
     height: 100dvh !important;
     z-index: 950 !important;
-    background: var(--layer-background, #ffffff) !important;
+    background: var(--kvz-bg-surface) !important;
     border-left: none !important;
     padding-top: env(safe-area-inset-top, 0px);
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
   .zl-modal {
-    padding: 12px 10px !important;
+    padding: 12px 10px env(safe-area-inset-bottom, 12px) !important;
+    align-items: flex-end !important;
     box-sizing: border-box !important;
   }
 
@@ -777,16 +1144,16 @@ body.dark {
   .zl-dlg-paper,
   .zavi-modal .modal-inner,
   .modal-dialog {
-    width: min(calc(100vw - 20px), 480px) !important;
-    width: min(calc(100dvw - 20px), 480px) !important;
+    width: min(calc(100dvw - 16px), 480px) !important;
     min-width: 0 !important;
-    max-width: calc(100dvw - 20px) !important;
-    max-height: calc(100vh - 32px) !important;
-    max-height: calc(100dvh - 32px) !important;
+    max-width: calc(100dvw - 16px) !important;
+    max-height: calc(100dvh - 36px - env(safe-area-inset-top, 0px)) !important;
     overflow-y: auto !important;
     overflow-x: clip !important;
     overscroll-behavior: contain;
-    border-radius: 14px !important;
+    border-radius: var(--kvz-radius-sheet) !important;
+    border: 1px solid var(--kvz-border-hairline) !important;
+    box-shadow: var(--kvz-glass-shadow) !important;
     box-sizing: border-box !important;
   }
 
@@ -812,33 +1179,64 @@ body.dark {
   .zmenu-body {
     max-width: calc(100dvw - 16px) !important;
     min-width: 0 !important;
+    border-radius: 16px !important;
+    border: 1px solid var(--kvz-border-hairline) !important;
+    box-shadow: var(--kvz-glass-shadow) !important;
     box-sizing: border-box !important;
   }
 }
 
 /* ==========================================================================
- * 3. Short Mobile Landscape (<= 520px height): Compact QR & Login Ergonomics
+ * 6. Short Mobile & Foldable Outer Display Landscape (<= 520px height)
+ *    Apple HIG `designing-for-iphone-duo.md › Vertical controls`:
+ *    Move navigation rail to the leading side to preserve vertical reading height.
  * ========================================================================== */
 
 @media (max-height: 520px) and (orientation: landscape) {
   .zlogin-layout,
   .login-layout {
-    padding-top: max(8px, env(safe-area-inset-top, 0px)) !important;
-    padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px)) !important;
+    padding-top: max(10px, env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: calc(52px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .zlogin-layout .body,
+  .zlogin-layout .body-container,
+  .zlogin-layout .card,
+  .login-page-wrap,
+  .login-page__content,
+  .login-container-in-tabs {
+    width: min(680px, calc(100dvw - 28px)) !important;
+    max-width: calc(100dvw - 28px) !important;
+    padding: 14px 18px !important;
+    box-sizing: border-box !important;
   }
 
   .login-qr-page {
-    padding: 8px 14px 16px !important;
-    gap: 10px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 10px 4px !important;
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 18px !important;
+    box-sizing: border-box !important;
+  }
+
+  .login-qr-page .instructions {
+    min-width: 0 !important;
+    text-align: left !important;
+    overflow-wrap: anywhere;
   }
 
   .login-qr-page .title {
     gap: 6px !important;
+    text-align: left;
   }
 
   .login-page__header,
   .sigin-title {
-    margin: 6px 0 !important;
+    margin: 4px 0 10px !important;
+    text-align: left;
   }
 
   .qr-container,
@@ -847,21 +1245,64 @@ body.dark {
   img.qr-image,
   .login-qr__frame-qr .qr-image,
   #qrcode-img {
-    width: min(170px, 38vh) !important;
-    max-width: min(170px, 38vh) !important;
+    width: min(160px, 36vh) !important;
+    max-width: min(160px, 36vh) !important;
     height: auto !important;
     aspect-ratio: 1 / 1;
-    margin-top: 4px !important;
+    margin-top: 0 !important;
+  }
+}
+
+/* Wide short-landscape phones / foldable cover landscape (>= 540px wide, <= 520px tall) */
+@media (min-width: 540px) and (max-height: 520px) and (orientation: landscape) {
+  html[data-kvzalo-mobile-pane="list"] #main-tab,
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab {
+    position: relative !important;
+    inset: auto !important;
+    width: 56px !important;
+    min-width: 56px !important;
+    max-width: 56px !important;
+    height: var(--kvzalo-vv-height, 100dvh) !important;
+    border-radius: 0 !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+    padding: max(8px, env(safe-area-inset-top, 0px)) 0 max(8px, env(safe-area-inset-bottom, 0px)) 0 !important;
+    border-right: 1px solid var(--kvz-glass-border) !important;
+    border-top: none !important;
+    border-bottom: none !important;
+    border-left: none !important;
+    box-shadow: none !important;
+  }
+
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab > div:first-child,
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .nav__tabs__top,
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .nav__tabs__bottom {
+    flex-direction: column !important;
+    height: auto !important;
+    width: 100% !important;
+    gap: 4px !important;
+  }
+
+  html:not([data-kvzalo-mobile-pane="chat"]) #nav,
+  html:not([data-kvzalo-mobile-pane="chat"]) nav#sidebarNav {
+    flex-direction: row !important;
+  }
+
+  html:not([data-kvzalo-mobile-pane="chat"]) #sidebarNav > .flx-cell,
+  html:not([data-kvzalo-mobile-pane="chat"]) #conversationListId {
+    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
   }
 }
 
 /* ==========================================================================
- * 4. Compact Tablets (768px – 1023.98px): Balanced 2-Column Split + Overlay Drawer
+ * 7. Tablet & Unfolded Foldable Inner Display (600px – 1023.98px)
+ *    2-Column Split View (`60px` vertical rail + fluid list + chat detail)
+ *    with floating Liquid Glass Inspector Drawer & Hinge-Safe Dual Segments.
  * ========================================================================== */
 
-@media (min-width: 768px) and (max-width: 1023.98px) {
+@media (min-width: 600px) and (max-width: 1023.98px) {
   body:has(#container) {
-    --nav-width: 332px !important;
+    --nav-width: clamp(276px, 38vw, 356px) !important;
     --right-side-width: 320px !important;
   }
 
@@ -881,30 +1322,64 @@ body.dark {
   #container {
     width: 100% !important;
     max-width: 100dvw !important;
-    height: 100vh !important;
-    height: 100dvh !important;
+    height: var(--kvzalo-vv-height, 100dvh) !important;
     margin-top: 0 !important;
     padding-top: 0 !important;
+    display: flex !important;
+    flex-direction: row !important;
   }
 
   #main-tab {
     width: 60px !important;
     margin-top: 0 !important;
     flex: 0 0 60px !important;
+    border-right: 1px solid var(--kvz-border-hairline) !important;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    backdrop-filter: var(--kvz-glass-blur);
+    -webkit-backdrop-filter: var(--kvz-glass-blur);
+  }
+
+  #main-tab .leftbar-tab,
+  #main-tab .nav__tabs__bottom__btn {
+    border-radius: 12px !important;
   }
 
   #nav,
   nav#sidebarNav {
-    width: var(--nav-width, 332px) !important;
-    flex: 0 0 var(--nav-width, 332px) !important;
-    max-width: 350px !important;
+    width: var(--nav-width) !important;
+    flex: 0 0 var(--nav-width) !important;
+    max-width: 368px !important;
+    border-right: 1px solid var(--kvz-border-hairline) !important;
   }
 
-  /* Conversation list column = 332px - 60px = 272px */
   #sidebarNav > .flx-cell,
   .conv-list-semi-compact {
-    width: calc(var(--nav-width, 332px) - 60px) !important;
+    width: calc(var(--nav-width) - 60px) !important;
     min-width: 0 !important;
+  }
+
+  .conv-item,
+  .msg-item {
+    border-radius: 12px !important;
+    margin: 2px 6px !important;
+  }
+
+  .conv-item-title__name,
+  .conv-title-name,
+  .item-title-name,
+  .conv-message,
+  .item-message {
+    min-width: 0 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+
+  .conv-item-title__time,
+  .item-timestamp {
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
   }
 
   #container > main {
@@ -912,7 +1387,15 @@ body.dark {
     min-width: 0 !important;
   }
 
-  /* Overlay right-hand Chat Info drawer so 3 columns never crush chat width */
+  #header {
+    padding-top: max(6px, env(safe-area-inset-top, 0px)) !important;
+    border-bottom: 1px solid var(--kvz-border-hairline) !important;
+    background: var(--kvz-glass-bg) !important;
+    backdrop-filter: var(--kvz-glass-blur);
+    -webkit-backdrop-filter: var(--kvz-glass-blur);
+  }
+
+  /* Overlay right-hand Chat Info inspector as frosted floating drawer */
   #container main > aside,
   aside.compact-chat-info,
   #chatInfo,
@@ -921,31 +1404,122 @@ body.dark {
     top: 0 !important;
     right: 0 !important;
     bottom: 0 !important;
-    width: min(340px, 46vw) !important;
+    width: min(340px, 48vw) !important;
     height: 100vh !important;
     height: 100dvh !important;
     z-index: 850 !important;
-    background: var(--layer-background, #ffffff) !important;
-    box-shadow: -10px 0 30px rgba(15, 23, 42, 0.18) !important;
+    background: var(--kvz-glass-bg-elevated) !important;
+    backdrop-filter: var(--kvz-glass-blur) !important;
+    -webkit-backdrop-filter: var(--kvz-glass-blur) !important;
+    border-left: 1px solid var(--kvz-glass-border) !important;
+    border-top-left-radius: 20px !important;
+    border-bottom-left-radius: 20px !important;
+    box-shadow: var(--kvz-glass-shadow) !important;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 
   .zl-modal__dialog,
   .zl-fl-dlg > .zl-fl-dlg__paper,
-  .zl-dlg-paper {
-    max-width: min(calc(100dvw - 32px), 680px) !important;
+  .zl-dlg-paper,
+  .modal-dialog {
+    max-width: min(calc(100dvw - 32px), 660px) !important;
     min-width: 0 !important;
     max-height: calc(100dvh - 40px) !important;
+    border-radius: 20px !important;
+    border: 1px solid var(--kvz-border-hairline) !important;
+    box-shadow: var(--kvz-glass-shadow) !important;
   }
 }
 
 /* ==========================================================================
- * 5. Reduced Motion Preference
+ * 8. Foldable Dual-Screen Viewport Segments (Book & Tabletop Poses)
+ *    Apple HIG `designing-for-iphone-duo.md › Reserved regions`:
+ *    Align split panes to viewport segments so content never sits across a hinge.
+ * ========================================================================== */
+
+@media (horizontal-viewport-segments: 2) {
+  body:has(#container) {
+    --nav-width: env(viewport-segment-width 0 0) !important;
+  }
+
+  #container {
+    display: flex !important;
+    flex-direction: row !important;
+    position: relative !important;
+  }
+
+  #nav,
+  nav#sidebarNav {
+    position: fixed !important;
+    left: env(viewport-segment-left 0 0) !important;
+    top: env(viewport-segment-top 0 0) !important;
+    width: env(viewport-segment-width 0 0) !important;
+    max-width: env(viewport-segment-width 0 0) !important;
+    height: env(viewport-segment-height 0 0) !important;
+    flex: none !important;
+  }
+
+  #sidebarNav > .flx-cell,
+  .conv-list-semi-compact {
+    width: calc(env(viewport-segment-width 0 0) - 60px) !important;
+  }
+
+  #container > main {
+    position: fixed !important;
+    left: env(viewport-segment-left 1 0) !important;
+    top: env(viewport-segment-top 1 0) !important;
+    width: env(viewport-segment-width 1 0) !important;
+    height: env(viewport-segment-height 1 0) !important;
+  }
+
+  .zl-modal__dialog,
+  .zl-dlg-paper {
+    max-width: calc(env(viewport-segment-width 1 0) - 24px) !important;
+  }
+}
+
+@media (vertical-viewport-segments: 2) {
+  #container > main,
+  #messageViewContainer,
+  #messageView {
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  .message-view__scroll {
+    max-height: env(viewport-segment-height 0 0) !important;
+  }
+
+  #chat-box-input-container-id,
+  .chat-box-input-container {
+    margin-top: auto !important;
+    min-height: min(140px, env(viewport-segment-height 0 1)) !important;
+  }
+}
+
+/* ==========================================================================
+ * 9. Standalone PWA Safe-Area Enhancements
+ * ========================================================================== */
+
+@media (display-mode: standalone) {
+  html:not([data-kvzalo-mobile-pane="chat"]) #sidebarNav > .flx-cell {
+    padding-top: max(6px, env(safe-area-inset-top, 0px)) !important;
+  }
+}
+
+/* ==========================================================================
+ * 10. Reduced Motion Preference
  * ========================================================================== */
 
 @media (prefers-reduced-motion: reduce) {
   .kvzalo-mobile-back-btn,
   .login-page-wrap,
-  .login-qr__frame-qr .qr-image {
+  .login-qr__frame-qr .qr-image,
+  .conv-item,
+  .msg-item,
+  .leftbar-tab,
+  .nav__tabs__bottom__btn {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }

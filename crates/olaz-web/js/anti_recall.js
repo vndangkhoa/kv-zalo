@@ -2591,20 +2591,23 @@ function bootstrapAntiRecallRuntime(globalScope) {
     const style = document.createElement('style');
     style.id = STYLE_ELEMENT_ID;
     style.textContent = [
-      '.chat-message.olaz-is-recalled .card, .chat-message.olaz-is-recalled .ai-sticker-message-content-wrapper { border: 1px dashed rgba(239, 68, 68, 0.5) !important; background-color: rgba(239, 68, 68, 0.045) !important; }',
-      '.olaz-recalled-badge { display: inline-flex; align-items: center; margin-top: 4px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.4; color: #ef4444; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.24); user-select: none; pointer-events: none; }',
-      '.olaz-recovered-text { margin-top: 4px; padding: 4px 8px; border-left: 2px solid #ef4444; font-size: 13px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }',
-      '.zmenu-separator.olaz-cx-sep { border: 0; height: 1px; background: var(--divider-subtle, rgba(0, 0, 0, 0.08)); margin: 4px; }',
-      '.zmenu-item.olaz-cx-antirecall { width: 100%; height: 36px; min-width: 112px; padding: 0 10px; margin: 4px 0; border: 0; border-radius: 4px; display: flex; align-items: center; justify-content: flex-start; box-sizing: border-box; background-color: var(--layer-background, transparent); color: var(--text-primary, #081b3a); font-family: inherit; font-size: .875rem; font-weight: 400; line-height: 20px; text-align: left; cursor: pointer; user-select: none; appearance: none; -webkit-appearance: none; }',
-      '.zmenu-item.olaz-cx-antirecall:hover { background-color: var(--layer-background-hover, rgba(0, 0, 0, 0.05)); }',
-      '.zmenu-item.olaz-cx-antirecall:focus-visible { outline: 2px solid var(--border-focused, #0068ff); outline-offset: -2px; background-color: var(--layer-background-hover, rgba(0, 0, 0, 0.05)); }',
+      '.chat-message.olaz-is-recalled .card, .chat-message.olaz-is-recalled .ai-sticker-message-content-wrapper { border: 1px dashed rgba(220, 38, 38, 0.45) !important; background-color: rgba(220, 38, 38, 0.04) !important; }',
+      'body.dark .chat-message.olaz-is-recalled .card, body.dark .chat-message.olaz-is-recalled .ai-sticker-message-content-wrapper { border-color: rgba(255, 90, 95, 0.50) !important; background-color: rgba(255, 90, 95, 0.08) !important; }',
+      '.olaz-recalled-badge { display: inline-flex; align-items: center; margin-top: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; line-height: 1.4; color: #B91C1C; background: rgba(220, 38, 38, 0.11); border: 1px solid rgba(220, 38, 38, 0.22); user-select: none; pointer-events: none; }',
+      'body.dark .olaz-recalled-badge { color: #FCA5A5; background: rgba(255, 90, 95, 0.16); border-color: rgba(255, 90, 95, 0.30); }',
+      '.olaz-recovered-text { margin-top: 5px; padding: 5px 10px; border-radius: 0 10px 10px 0; border-left: 2.5px solid #DC2626; background: rgba(220, 38, 38, 0.045); font-size: 13px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }',
+      'body.dark .olaz-recovered-text { border-left-color: #FF5A5F; background: rgba(255, 90, 95, 0.09); }',
+      '.zmenu-separator.olaz-cx-sep { border: 0; height: 1px; background: var(--divider-subtle, rgba(15, 23, 42, 0.09)); margin: 4px 6px; }',
+      '.zmenu-item.olaz-cx-antirecall { width: 100%; min-height: 38px; min-width: 112px; padding: 0 10px; margin: 2px 0; border: 0; border-radius: 8px; display: flex; align-items: center; justify-content: flex-start; box-sizing: border-box; background-color: var(--layer-background, transparent); color: var(--text-primary, #0B1324); font-family: inherit; font-size: .875rem; font-weight: 500; line-height: 20px; text-align: left; cursor: pointer; user-select: none; appearance: none; -webkit-appearance: none; transition: background-color 140ms ease; }',
+      '.zmenu-item.olaz-cx-antirecall:hover { background-color: var(--layer-background-hover, rgba(15, 23, 42, 0.05)); }',
+      '.zmenu-item.olaz-cx-antirecall:focus-visible { outline: 2px solid var(--border-focused, #0068ff); outline-offset: -2px; background-color: var(--layer-background-hover, rgba(15, 23, 42, 0.05)); }',
       '.olaz-cx-icon { width: 20px; height: 20px; margin-right: 12px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--icon-primary, currentColor); }',
       '.olaz-cx-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 12px; }',
-      '.olaz-cx-switch { position: relative; width: 30px; height: 17px; border-radius: 999px; background-color: rgba(148, 163, 184, 0.55); flex-shrink: 0; transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1); }',
+      '.olaz-cx-switch { position: relative; width: 36px; height: 20px; border-radius: 999px; background-color: rgba(148, 163, 184, 0.55); flex-shrink: 0; transition: background-color 160ms cubic-bezier(0.2, 0, 0, 1); }',
       '.olaz-cx-antirecall[aria-checked="true"] .olaz-cx-switch { background-color: var(--button-primary-normal, #0068ff); }',
-      '.olaz-cx-switch-thumb { position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22); transition: transform 140ms cubic-bezier(0.2, 0, 0, 1); }',
-      '.olaz-cx-antirecall[aria-checked="true"] .olaz-cx-switch-thumb { transform: translateX(13px); }',
-      '@media (prefers-reduced-motion: reduce) { .olaz-cx-switch, .olaz-cx-switch-thumb { transition: none !important; } }',
+      '.olaz-cx-switch-thumb { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24); transition: transform 160ms cubic-bezier(0.2, 0, 0, 1); }',
+      '.olaz-cx-antirecall[aria-checked="true"] .olaz-cx-switch-thumb { transform: translateX(16px); }',
+      '@media (prefers-reduced-motion: reduce) { .olaz-cx-antirecall, .olaz-cx-switch, .olaz-cx-switch-thumb { transition: none !important; } }',
     ].join('\n');
     try {
       parent.appendChild(style);

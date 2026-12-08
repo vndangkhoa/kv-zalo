@@ -2596,7 +2596,7 @@ function bootstrapCallRecorderRuntime(globalScope) {
       height: 8px;
       border-radius: 50%;
       background: #ef4444;
-      box-shadow: 0 0 9px rgba(239, 68, 68, 0.9);
+      box-shadow: 0 0 9px rgba(239, 68, 68, 0.85);
       flex: none;
       display: inline-block;
       animation: olazCallRecPulse 1.15s ease-in-out infinite;
@@ -2612,7 +2612,7 @@ function bootstrapCallRecorderRuntime(globalScope) {
     }
     .pill.call-recording {
       border-color: rgba(239, 68, 68, 0.72) !important;
-      box-shadow: 0 10px 26px rgba(127, 29, 29, 0.44);
+      box-shadow: 0 10px 26px rgba(185, 28, 28, 0.34);
     }
     .pill.call-recording .dot {
       display: none;
@@ -2622,17 +2622,17 @@ function bootstrapCallRecorderRuntime(globalScope) {
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      width: min(368px, calc(100vw - 24px));
-      width: min(368px, calc(100dvw - 24px));
-      padding: 9px 11px;
-      border-radius: 14px;
-      background: rgba(15, 23, 42, 0.96);
-      border: 1px solid rgba(56, 189, 248, 0.38);
-      box-shadow: 0 18px 42px rgba(2, 6, 23, 0.56);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
-      color: #f8fafc;
-      font-size: 12px;
+      width: min(372px, calc(100vw - 24px));
+      width: min(372px, calc(100dvw - 24px));
+      padding: 10px 12px;
+      border-radius: 18px;
+      background: var(--glass-bg, rgba(22, 30, 46, 0.84));
+      border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.14));
+      box-shadow: var(--glass-shadow, 0 18px 42px rgba(2, 6, 23, 0.56)), var(--glass-specular, inset 0 0.5px 0 rgba(255, 255, 255, 0.14));
+      backdrop-filter: var(--glass-blur, blur(26px) saturate(1.45));
+      -webkit-backdrop-filter: var(--glass-blur, blur(26px) saturate(1.45));
+      color: var(--ink-primary, #f8fafc);
+      font-size: 12.5px;
     }
     #callRecBar.call-rec-bar.visible {
       display: flex;
@@ -2648,9 +2648,9 @@ function bootstrapCallRecorderRuntime(globalScope) {
       flex: 1 1 auto;
     }
     .crb-phone-ic {
-      width: 15px;
-      height: 15px;
-      color: #38bdf8;
+      width: 16px;
+      height: 16px;
+      color: var(--accent-ink, #38bdf8);
       flex: none;
       display: inline-flex;
     }
@@ -2660,9 +2660,9 @@ function bootstrapCallRecorderRuntime(globalScope) {
       display: block;
     }
     .crb-title {
-      font-size: 12px;
+      font-size: 12.5px;
       font-weight: 600;
-      color: #f8fafc;
+      color: var(--ink-primary, #f8fafc);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -2675,12 +2675,12 @@ function bootstrapCallRecorderRuntime(globalScope) {
       flex: none;
     }
     .crb-chip {
-      min-height: 28px;
-      padding: 0 9px;
-      border-radius: 8px;
-      border: 1px solid rgba(148, 163, 184, 0.28);
-      background: rgba(30, 41, 59, 0.92);
-      color: #e2e8f0;
+      min-height: 30px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.26));
+      background: var(--control-bg, rgba(30, 41, 59, 0.72));
+      color: var(--ink-primary, #e2e8f0);
       font-size: 11.5px;
       font-weight: 600;
       cursor: pointer;
@@ -2689,28 +2689,27 @@ function bootstrapCallRecorderRuntime(globalScope) {
       justify-content: center;
       gap: 5px;
       white-space: nowrap;
+      transition: background-color 0.14s ease;
     }
     .crb-chip:hover {
-      background: rgba(51, 65, 85, 0.96);
-      color: #ffffff;
+      background: var(--control-hover, rgba(51, 65, 85, 0.92));
     }
     .crb-chip.rec-start {
-      background: rgba(220, 38, 38, 0.22);
-      border-color: rgba(248, 113, 113, 0.52);
-      color: #fecaca;
+      background: rgba(220, 38, 38, 0.16);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: var(--danger-ink, #fca5a5);
     }
     .crb-chip.rec-start:hover {
-      background: rgba(220, 38, 38, 0.36);
-      color: #ffffff;
+      background: rgba(220, 38, 38, 0.28);
     }
     .crb-chip.rec-stop {
-      background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+      background: #dc2626;
       border-color: rgba(252, 165, 165, 0.5);
       color: #ffffff;
     }
     .crb-chip.icon-only {
-      min-width: 28px;
-      padding: 0 6px;
+      min-width: 30px;
+      padding: 0 7px;
     }
     .crb-chip svg {
       width: 13px;
@@ -2719,25 +2718,26 @@ function bootstrapCallRecorderRuntime(globalScope) {
       flex: none;
     }
     .call-rec-select {
-      padding: 4px 8px;
-      border-radius: 8px;
-      border: 1px solid rgba(148, 163, 184, 0.28);
-      background: rgba(30, 41, 59, 0.95);
-      color: #f8fafc;
-      font-size: 11.5px;
+      padding: 5px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.26));
+      background: var(--control-bg, rgba(30, 41, 59, 0.85));
+      color: var(--ink-primary, #f8fafc);
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
-      max-width: 162px;
+      max-width: 192px;
+      min-width: 0;
     }
     .call-rec-status {
-      font-size: 11px;
-      color: #94a3b8;
-      line-height: 1.35;
-      margin: 4px 0 6px;
+      font-size: 11.5px;
+      color: var(--ink-secondary, #94a3b8);
+      line-height: 1.4;
+      margin: 4px 0 8px;
       font-variant-numeric: tabular-nums;
     }
     .call-rec-status.active {
-      color: #fca5a5;
+      color: var(--danger-ink, #fca5a5);
       font-weight: 600;
     }
     .call-rec-list {
@@ -2746,40 +2746,40 @@ function bootstrapCallRecorderRuntime(globalScope) {
       overflow-y: auto;
       display: flex;
       flex-direction: column;
-      gap: 5px;
+      gap: 6px;
     }
     .call-rec-empty {
-      font-size: 11px;
-      color: #64748b;
+      font-size: 11.5px;
+      color: var(--ink-secondary, #64748b);
       padding: 4px 0 2px;
     }
     .call-rec-item {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
-      padding: 6px 8px;
-      border-radius: 9px;
-      background: rgba(30, 41, 59, 0.66);
-      border: 1px solid rgba(148, 163, 184, 0.16);
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: var(--surface-inset, rgba(30, 41, 59, 0.45));
+      border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.16));
     }
     .call-rec-item-meta {
       min-width: 0;
       flex: 1 1 auto;
     }
     .call-rec-item-name {
-      font-size: 11.5px;
+      font-size: 12px;
       font-weight: 600;
-      color: #f1f5f9;
+      color: var(--ink-primary, #f1f5f9);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .call-rec-item-sub {
-      font-size: 10.5px;
-      color: #94a3b8;
+      font-size: 11px;
+      color: var(--ink-secondary, #94a3b8);
       font-variant-numeric: tabular-nums;
-      margin-top: 1px;
+      margin-top: 2px;
     }
     .call-rec-item-btns {
       display: inline-flex;
@@ -2788,13 +2788,13 @@ function bootstrapCallRecorderRuntime(globalScope) {
       flex: none;
     }
     .call-rec-mini-btn {
-      min-width: 26px;
-      min-height: 26px;
-      padding: 0 6px;
-      border-radius: 7px;
-      border: 1px solid rgba(148, 163, 184, 0.22);
-      background: rgba(15, 23, 42, 0.78);
-      color: #cbd5e1;
+      min-width: 28px;
+      min-height: 28px;
+      padding: 0 7px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.22));
+      background: var(--control-bg, rgba(15, 23, 42, 0.6));
+      color: var(--ink-primary, #cbd5e1);
       font-size: 12px;
       font-weight: 700;
       cursor: pointer;
@@ -2803,24 +2803,34 @@ function bootstrapCallRecorderRuntime(globalScope) {
       justify-content: center;
     }
     .call-rec-mini-btn:hover {
-      background: rgba(51, 65, 85, 0.92);
-      color: #ffffff;
+      background: var(--control-hover, rgba(51, 65, 85, 0.88));
     }
     .call-rec-mini-btn.del:hover {
-      background: rgba(127, 29, 29, 0.65);
-      border-color: rgba(248, 113, 113, 0.45);
-      color: #fecaca;
+      background: rgba(220, 38, 38, 0.22);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: var(--danger-ink, #fecaca);
     }
     @media (pointer: coarse) {
       .crb-chip {
-        min-height: 38px;
+        min-height: 40px;
       }
       .call-rec-select {
-        min-height: 36px;
+        min-height: 40px;
       }
       .call-rec-mini-btn {
-        min-width: 36px;
-        min-height: 36px;
+        min-width: 40px;
+        min-height: 40px;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .rec-dot, .call-rec-pill-dot { animation: none !important; }
+      .crb-chip { transition: none !important; }
+    }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+      #callRecBar.call-rec-bar {
+        background: var(--glass-opaque, #141C2B);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
       }
     }
   `;

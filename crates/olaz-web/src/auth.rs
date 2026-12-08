@@ -177,7 +177,8 @@ pub const UNLOCK_PAGE_HTML: &str = r##"<!DOCTYPE html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0068FF">
+  <meta name="theme-color" content="#F2F4F8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0A0E17" media="(prefers-color-scheme: dark)">
   <meta name="application-name" content="KV Zalo">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -189,9 +190,42 @@ pub const UNLOCK_PAGE_HTML: &str = r##"<!DOCTYPE html>
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <title>KV Zalo — Unlock Web Relay</title>
   <style>
-    :root { color-scheme: dark; accent-color: #0068FF; }
+    :root {
+      color-scheme: light dark;
+      accent-color: #0068FF;
+      --bg-base: #F2F4F8;
+      --bg-glow: rgba(0, 104, 255, 0.12);
+      --glass-bg: rgba(255, 255, 255, 0.80);
+      --glass-opaque: #FFFFFF;
+      --glass-border: rgba(15, 23, 42, 0.10);
+      --glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.92);
+      --glass-shadow: 0 20px 48px rgba(15, 23, 42, 0.12), 0 2px 8px rgba(15, 23, 42, 0.06);
+      --ink-primary: #0B1324;
+      --ink-secondary: #4B5565;
+      --field-bg: #F7F9FC;
+      --field-border: rgba(15, 23, 42, 0.14);
+      --field-placeholder: #64748B;
+      --err-ink: #DC2626;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg-base: #0A0E17;
+        --bg-glow: rgba(0, 104, 255, 0.22);
+        --glass-bg: rgba(22, 30, 46, 0.82);
+        --glass-opaque: #141C2B;
+        --glass-border: rgba(255, 255, 255, 0.12);
+        --glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
+        --glass-shadow: 0 24px 56px rgba(2, 6, 23, 0.58), 0 2px 10px rgba(2, 6, 23, 0.36);
+        --ink-primary: #F5F7FA;
+        --ink-secondary: #A3B1C6;
+        --field-bg: #0D1422;
+        --field-border: rgba(255, 255, 255, 0.16);
+        --field-placeholder: #8B9BB2;
+        --err-ink: #FF7B72;
+      }
+    }
     * { box-sizing: border-box; }
-    ::selection { background: rgba(0, 104, 255, 0.35); color: #f8fafc; }
+    ::selection { background: rgba(0, 104, 255, 0.30); }
     body {
       margin: 0;
       min-height: 100vh;
@@ -199,64 +233,75 @@ pub const UNLOCK_PAGE_HTML: &str = r##"<!DOCTYPE html>
       display: flex;
       align-items: center;
       justify-content: center;
-      background: radial-gradient(circle at 50% 0%, #132347 0%, #0b1120 68%);
-      color: #e6edf3;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background:
+        radial-gradient(ellipse 90% 60% at 50% -10%, var(--bg-glow), transparent 65%),
+        var(--bg-base);
+      color: var(--ink-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
       padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
       -webkit-font-smoothing: antialiased;
     }
     .card {
       width: 100%;
-      max-width: 400px;
-      background: rgba(19, 28, 49, 0.94);
-      border: 1px solid rgba(99, 148, 255, 0.22);
-      border-radius: 18px;
-      padding: clamp(20px, 5vw, 30px);
-      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.5);
+      max-width: 404px;
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      border-radius: 24px;
+      padding: clamp(22px, 5vw, 32px);
+      box-shadow: var(--glass-shadow), var(--glass-specular);
+      backdrop-filter: blur(26px) saturate(1.45);
+      -webkit-backdrop-filter: blur(26px) saturate(1.45);
+    }
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 14px;
     }
     .brand-logo {
       display: block;
-      width: 56px;
-      height: 56px;
+      width: 52px;
+      height: 52px;
       border-radius: 14px;
-      margin-bottom: 16px;
+      flex-shrink: 0;
+      box-shadow: 0 8px 20px rgba(0, 104, 255, 0.24);
     }
     h1 {
-      margin: 0 0 8px;
-      font-size: clamp(1.15rem, 2.5vw + 0.6rem, 1.4rem);
-      font-weight: 650;
-      letter-spacing: -0.015em;
-      line-height: 1.25;
-      color: #f8fafc;
+      margin: 0;
+      font-size: clamp(1.18rem, 2.2vw + 0.6rem, 1.4rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.22;
+      color: var(--ink-primary);
     }
     p {
       margin: 0 0 20px;
-      font-size: clamp(0.85rem, 1vw + 0.62rem, 0.94rem);
+      font-size: clamp(0.875rem, 0.9vw + 0.62rem, 0.95rem);
       line-height: 1.55;
-      color: #94a3b8;
+      color: var(--ink-secondary);
     }
     input[type="password"] {
       width: 100%;
       min-height: 46px;
       padding: 11px 14px;
       border-radius: 12px;
-      border: 1px solid rgba(148, 163, 184, 0.24);
-      background: #0b1222;
-      color: #f8fafc;
+      border: 1px solid var(--field-border);
+      background: var(--field-bg);
+      color: var(--ink-primary);
       font-size: 16px;
       line-height: 1.35;
       margin-bottom: 12px;
       transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
-    input[type="password"]::placeholder { color: #64748b; }
+    input[type="password"]::placeholder { color: var(--field-placeholder); }
     input[type="password"]:focus {
       outline: none;
       border-color: #0068FF;
-      box-shadow: 0 0 0 3px rgba(0, 104, 255, 0.25);
+      box-shadow: 0 0 0 3px rgba(0, 104, 255, 0.24);
     }
     input[type="password"]:focus-visible,
     button:focus-visible {
-      outline: 2px solid #388bfd;
+      outline: 2px solid #0068FF;
       outline-offset: 2px;
     }
     button {
@@ -271,20 +316,32 @@ pub const UNLOCK_PAGE_HTML: &str = r##"<!DOCTYPE html>
       font-weight: 600;
       cursor: pointer;
       touch-action: manipulation;
+      box-shadow: 0 6px 18px rgba(0, 104, 255, 0.28);
       transition: background 0.15s ease, transform 0.1s ease;
     }
-    button:hover { background: #1a78ff; }
+    button:hover { background: #0055D4; }
     button:active { transform: translateY(1px); }
     .err {
       margin-top: 12px;
       font-size: 13px;
+      font-weight: 500;
       line-height: 1.4;
-      color: #ff7b72;
+      color: var(--err-ink);
       min-height: 18px;
     }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+      .card {
+        background: var(--glass-opaque);
+        backdrop-filter: none;
+        -webkit-backdrop-filter: none;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      button, input[type="password"] { transition: none; }
+    }
     @media (max-height: 480px) and (orientation: landscape) {
-      .card { padding: 16px 20px; }
-      .brand-logo { width: 44px; height: 44px; margin-bottom: 10px; }
+      .card { padding: 16px 22px; max-width: 440px; }
+      .brand-logo { width: 42px; height: 42px; }
       p { margin-bottom: 12px; }
       .err { margin-top: 8px; }
     }
@@ -292,8 +349,10 @@ pub const UNLOCK_PAGE_HTML: &str = r##"<!DOCTYPE html>
 </head>
 <body>
   <form class="card" id="gate-form">
-    <img src="/__olaz/logo.svg" width="56" height="56" alt="KV Zalo" class="brand-logo">
-    <h1>Unlock KV Zalo Web Relay</h1>
+    <div class="brand-row">
+      <img src="/__olaz/logo.svg" width="52" height="52" alt="KV Zalo" class="brand-logo">
+      <h1>Unlock KV Zalo Web Relay</h1>
+    </div>
     <p>Enter your server access token to issue a memory-only gate cookie. Your Zalo session, keys, and messages remain 100% inside your browser.</p>
     <input id="token-input" type="password" name="token" placeholder="Server access token" autocomplete="current-password" required autofocus>
     <button type="submit">Unlock Relay</button>
