@@ -357,11 +357,32 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
 .login-page-wrap {
   border: none !important;
   box-shadow: none !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  flex: 0 0 auto !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
 }
 
 .login-title-bar__setting-button i,
 .login-title-bar__setting-button .fa {
   color: var(--kvz-ink-primary) !important;
+}
+
+.login-title-bar__setting-button .z--btn--v2,
+.login-title-bar__setting-button .z--btn--v2.focused,
+.login-title-bar__setting-button .z--btn--v2:hover,
+.login-title-bar__setting-button .z--btn--v2:focus-visible {
+  background: transparent !important;
+  background-color: transparent !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+}
+
+.login-title-bar__setting-button .z--btn--v2:hover {
+  background: var(--kvz-bg-hover) !important;
 }
 
 .zlogin-layout,
@@ -385,6 +406,14 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   color: var(--kvz-ink-primary) !important;
 }
 
+.login-qr-page {
+  flex: 0 0 auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  align-self: center !important;
+  box-sizing: border-box !important;
+}
+
 .login-qr__frame-qr,
 .qr-container,
 #qrcode-container {
@@ -395,6 +424,31 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   background: #FFFFFF !important;
   border: 1px solid rgba(15, 23, 42, 0.08) !important;
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  aspect-ratio: 1 / 1;
+  box-sizing: border-box !important;
+}
+
+.login-qr__frame-qr .qr-image,
+.qr-container .qr-image,
+#qrcode-container .qr-image,
+#qrcode-img {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  object-fit: contain;
+}
+
+.login-qr-page .instructions > span {
+  gap: 2px;
+  line-height: 1.5 !important;
+}
+
+.login-qr-page .instructions i {
+  margin-inline: 5px !important;
+  flex: none;
 }
 
 .login-page__header,
@@ -555,6 +609,7 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
 @media (min-width: 1024px) {
   body:has(#container) {
     background: var(--kvz-bg-base);
+    --nav-width: clamp(300px, 24vw, 380px);
   }
 
   #main-tab,
@@ -611,8 +666,17 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
 
   .chat-message .card,
   .chat-item .card {
+    max-width: min(72ch, 78%);
     border-radius: 16px !important;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  }
+
+  .zl-modal__dialog,
+  .zl-fl-dlg > .zl-fl-dlg__paper,
+  .zl-dlg-paper,
+  .modal-dialog {
+    max-width: min(calc(100dvw - 32px), 560px);
+    max-height: calc(100dvh - 48px);
   }
 
   #container main > aside,
@@ -719,6 +783,10 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
 
   .zlogin-layout,
   .login-layout {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
     min-height: 100vh;
     min-height: 100dvh;
     height: auto !important;
@@ -726,7 +794,7 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
     overflow-y: auto !important;
     overflow-x: clip !important;
     overscroll-behavior: contain;
-    padding: max(16px, env(safe-area-inset-top, 0px)) 14px
+    padding: max(48px, env(safe-area-inset-top, 0px)) 14px
       calc(84px + env(safe-area-inset-bottom, 0px)) 14px !important;
     box-sizing: border-box !important;
   }
@@ -750,7 +818,7 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   .forget-password-page,
   .security-question-screen,
   .network-comp--no-network-screen .body {
-    width: min(100%, 400px) !important;
+    width: min(100%, 396px) !important;
     min-width: 0 !important;
     max-width: calc(100dvw - 24px) !important;
     height: auto !important;
@@ -760,7 +828,7 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   }
 
   .login-qr-page {
-    padding: 22px 16px 26px !important;
+    padding: 24px 20px 26px !important;
     gap: 18px !important;
   }
 
@@ -807,8 +875,8 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   .qr-container,
   #qrcode-container,
   .login-qr__frame-qr {
-    width: min(232px, 64vw) !important;
-    max-width: min(232px, 64vw) !important;
+    width: clamp(190px, 60vw, 236px) !important;
+    max-width: clamp(190px, 60vw, 236px) !important;
     height: auto !important;
     aspect-ratio: 1 / 1;
     margin-inline: auto !important;
@@ -821,7 +889,7 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   #qrcode-img,
   .qr-guide__img {
     width: 100% !important;
-    max-width: min(232px, 64vw) !important;
+    max-width: 100% !important;
     height: auto !important;
     aspect-ratio: 1 / 1;
     display: block !important;
@@ -1324,10 +1392,11 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   }
 }
 
-/* Centered Apple-style Login Card on Tablet & Desktop (>= 600px) */
+/* Fluid Centered Apple-style Login Card on Tablet, Foldable & Desktop */
 @media (min-width: 600px) {
   .login-layout {
     display: flex !important;
+    flex-direction: column !important;
     align-items: center !important;
     justify-content: center !important;
     padding: 32px 24px 72px !important;
@@ -1335,16 +1404,82 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   }
 
   .login-page-wrap {
-    width: auto !important;
-    max-width: 100% !important;
+    width: 100% !important;
+    height: auto !important;
+    flex: 0 0 auto !important;
     margin: auto !important;
   }
 
   .login-qr-page {
-    width: min(100%, 440px) !important;
+    width: min(calc(100dvw - 48px), 460px) !important;
     height: auto !important;
-    padding: 36px 32px 34px !important;
+    padding: 34px 32px 32px !important;
+    gap: 22px !important;
     margin: auto !important;
+  }
+
+  .login-qr__frame-qr {
+    width: clamp(210px, 34vw, 250px) !important;
+    height: auto !important;
+  }
+}
+
+/* Wide Split-Column Login Card on Desktop & Landscape Tablets (>= 900px, min-height: 521px) */
+@media (min-width: 900px) and (min-height: 521px) {
+  .login-qr-page {
+    width: min(calc(100dvw - 64px), 760px) !important;
+    padding: 40px 44px !important;
+    gap: 28px !important;
+    align-items: stretch !important;
+  }
+
+  .login-qr-page > .title {
+    align-items: center !important;
+    text-align: center !important;
+    gap: 12px !important;
+  }
+
+  .login-qr-page > .title > div {
+    font-size: 21px !important;
+    line-height: 28px !important;
+  }
+
+  .login-qr-page > .qr-scan {
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) !important;
+    grid-template-rows: auto auto !important;
+    column-gap: 36px !important;
+    row-gap: 12px !important;
+    align-items: center !important;
+    width: 100% !important;
+  }
+
+  .login-qr__frame-qr {
+    grid-column: 1;
+    grid-row: 1;
+    width: clamp(216px, 22vw, 252px) !important;
+    height: auto !important;
+    margin: 0 !important;
+  }
+
+  .login-qr-page > .qr-scan > div:not(.login-qr__frame-qr):not(.instructions) {
+    grid-column: 1;
+    grid-row: 2;
+    width: 100% !important;
+    text-align: center !important;
+  }
+
+  .login-qr-page .instructions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center !important;
+    width: 100% !important;
+    gap: 16px !important;
+    padding: 20px 22px !important;
+    border-radius: 16px !important;
+    background: var(--kvz-bg-elevated) !important;
+    border: 1px solid var(--kvz-border-hairline) !important;
+    box-sizing: border-box !important;
   }
 }
 
@@ -1357,8 +1492,8 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
 @media (max-height: 520px) and (orientation: landscape) {
   .zlogin-layout,
   .login-layout {
-    padding-top: max(10px, env(safe-area-inset-top, 0px)) !important;
-    padding-bottom: calc(52px + env(safe-area-inset-bottom, 0px)) !important;
+    padding: max(10px, env(safe-area-inset-top, 0px)) 16px
+      calc(52px + env(safe-area-inset-bottom, 0px)) 16px !important;
   }
 
   .zlogin-layout .body,
@@ -1366,32 +1501,61 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   .zlogin-layout .card,
   .login-page__content,
   .login-container-in-tabs {
-    width: min(680px, calc(100dvw - 28px)) !important;
-    max-width: calc(100dvw - 28px) !important;
+    width: min(640px, calc(100dvw - 32px)) !important;
+    max-width: calc(100dvw - 32px) !important;
     padding: 14px 18px !important;
     box-sizing: border-box !important;
   }
 
   .login-qr-page {
-    width: 100% !important;
-    max-width: 100% !important;
-    padding: 10px 4px !important;
-    display: grid !important;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 18px !important;
+    width: min(calc(100dvw - 32px), 640px) !important;
+    max-width: calc(100dvw - 32px) !important;
+    padding: 16px 22px !important;
+    gap: 12px !important;
     box-sizing: border-box !important;
   }
 
+  .login-qr-page > .title {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 10px !important;
+    text-align: left;
+  }
+
+  .login-qr-page > .title > img {
+    height: 24px !important;
+  }
+
+  .login-qr-page > .qr-scan {
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) !important;
+    column-gap: 20px !important;
+    row-gap: 8px !important;
+    align-items: center !important;
+    width: 100% !important;
+  }
+
+  .login-qr-page > .qr-scan > .login-qr__frame-qr {
+    grid-column: 1;
+    grid-row: 1;
+    margin: 0 !important;
+  }
+
+  .login-qr-page > .qr-scan > div:not(.login-qr__frame-qr):not(.instructions) {
+    grid-column: 1;
+    grid-row: 2;
+    width: 100% !important;
+    text-align: center !important;
+  }
+
   .login-qr-page .instructions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
     min-width: 0 !important;
     text-align: left !important;
     overflow-wrap: anywhere;
-  }
-
-  .login-qr-page .title {
-    gap: 6px !important;
-    text-align: left;
+    gap: 8px !important;
   }
 
   .login-page__header,
@@ -1402,12 +1566,19 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
 
   .qr-container,
   #qrcode-container,
-  .login-qr__frame-qr,
+  .login-qr__frame-qr {
+    width: min(156px, 38vh) !important;
+    max-width: min(156px, 38vh) !important;
+    height: auto !important;
+    aspect-ratio: 1 / 1;
+    margin-top: 0 !important;
+  }
+
   img.qr-image,
   .login-qr__frame-qr .qr-image,
   #qrcode-img {
-    width: min(160px, 36vh) !important;
-    max-width: min(160px, 36vh) !important;
+    width: 100% !important;
+    max-width: 100% !important;
     height: auto !important;
     aspect-ratio: 1 / 1;
     margin-top: 0 !important;
