@@ -307,17 +307,51 @@ a:focus-visible,
 
 body.PC:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page),
 body:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
+  --layer-background: transparent;
+  --text-primary: var(--kvz-ink-primary);
+  --text-secondary: var(--kvz-ink-secondary);
+  --icon-primary: var(--kvz-ink-primary);
+  --icon-secondary: var(--kvz-ink-secondary);
+  --WA100: var(--kvz-bg-surface);
   background:
     radial-gradient(ellipse 90% 60% at 50% -10%, rgba(0, 104, 255, 0.12), transparent 65%),
     var(--kvz-bg-base) !important;
   color: var(--kvz-ink-primary);
 }
 
+@media (prefers-color-scheme: dark) {
+  html:not([data-kvzalo-theme="light"]) body.PC:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page),
+  html:not([data-kvzalo-theme="light"]) body:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
+    background:
+      radial-gradient(ellipse 90% 60% at 50% -10%, rgba(0, 104, 255, 0.22), transparent 65%),
+      var(--kvz-bg-base) !important;
+  }
+}
+
+html[data-kvzalo-theme="dark"] body.PC:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page),
+html[data-kvzalo-theme="dark"] body:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page),
 body.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page),
 body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   background:
     radial-gradient(ellipse 90% 60% at 50% -10%, rgba(0, 104, 255, 0.22), transparent 65%),
     var(--kvz-bg-base) !important;
+}
+
+#app-page:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page),
+.login-title-bar,
+.login-page-wrap {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+.login-page-wrap {
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.login-title-bar__setting-button i,
+.login-title-bar__setting-button .fa {
+  color: var(--kvz-ink-primary) !important;
 }
 
 .zlogin-layout,
@@ -328,7 +362,6 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
 .zlogin-layout .body,
 .zlogin-layout .body-container,
 .zlogin-layout .card,
-.login-page-wrap,
 .login-qr-page,
 .login-page__content,
 .login-container-in-tabs,
@@ -339,12 +372,14 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   border: 1px solid var(--kvz-border-hairline) !important;
   box-shadow: var(--kvz-glass-shadow) !important;
   background: var(--kvz-bg-surface) !important;
-  color: var(--kvz-ink-primary);
+  color: var(--kvz-ink-primary) !important;
 }
 
 .login-qr__frame-qr,
 .qr-container,
 #qrcode-container {
+  --text-primary: #0B1324;
+  color: #0B1324;
   border-radius: 18px !important;
   padding: 12px !important;
   background: #FFFFFF !important;
@@ -354,10 +389,17 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
 
 .login-page__header,
 .sigin-title,
+.login-qr-page .title > div,
+.login-qr-page .instructions,
+.login-qr-page .instructions > span {
+  color: var(--kvz-ink-primary) !important;
+}
+
+.login-page__header,
+.sigin-title,
 .login-qr-page .title > div {
   font-weight: 700 !important;
   letter-spacing: -0.02em;
-  color: var(--kvz-ink-primary);
 }
 
 .login-page__content .tab-bar {
@@ -597,7 +639,6 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   .zlogin-layout .body,
   .zlogin-layout .body-container,
   .zlogin-layout .card,
-  .login-page-wrap,
   .login-qr-page,
   .login-page__content,
   .login-container-in-tabs,
@@ -1186,6 +1227,30 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   }
 }
 
+/* Centered Apple-style Login Card on Tablet & Desktop (>= 600px) */
+@media (min-width: 600px) {
+  .login-layout {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 32px 24px 72px !important;
+    box-sizing: border-box !important;
+  }
+
+  .login-page-wrap {
+    width: auto !important;
+    max-width: 100% !important;
+    margin: auto !important;
+  }
+
+  .login-qr-page {
+    width: min(100%, 440px) !important;
+    height: auto !important;
+    padding: 36px 32px 34px !important;
+    margin: auto !important;
+  }
+}
+
 /* ==========================================================================
  * 6. Short Mobile & Foldable Outer Display Landscape (<= 520px height)
  *    Apple HIG `designing-for-iphone-duo.md › Vertical controls`:
@@ -1202,7 +1267,6 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   .zlogin-layout .body,
   .zlogin-layout .body-container,
   .zlogin-layout .card,
-  .login-page-wrap,
   .login-page__content,
   .login-container-in-tabs {
     width: min(680px, calc(100dvw - 28px)) !important;
