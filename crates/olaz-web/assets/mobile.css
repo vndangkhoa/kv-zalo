@@ -39,6 +39,7 @@
   /* Liquid Glass (functional layer only: bars, docks, headers, sheets) */
   --kvz-glass-bg: rgba(255, 255, 255, 0.76);
   --kvz-glass-bg-elevated: rgba(255, 255, 255, 0.86);
+  --kvz-menu-bg: rgba(255, 255, 255, 0.96);
   --kvz-glass-opaque: #FFFFFF;
   --kvz-glass-border: rgba(15, 23, 42, 0.10);
   --kvz-glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.92);
@@ -85,6 +86,7 @@
 
     --kvz-glass-bg: rgba(22, 30, 46, 0.78);
     --kvz-glass-bg-elevated: rgba(25, 34, 49, 0.88);
+    --kvz-menu-bg: rgba(20, 27, 42, 0.96);
     --kvz-glass-opaque: #141C2B;
     --kvz-glass-border: rgba(255, 255, 255, 0.12);
     --kvz-glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
@@ -121,6 +123,7 @@ body[data-theme="dark"] {
 
   --kvz-glass-bg: rgba(22, 30, 46, 0.78);
   --kvz-glass-bg-elevated: rgba(25, 34, 49, 0.88);
+  --kvz-menu-bg: rgba(20, 27, 42, 0.96);
   --kvz-glass-opaque: #141C2B;
   --kvz-glass-border: rgba(255, 255, 255, 0.12);
   --kvz-glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
@@ -135,9 +138,11 @@ html[data-kvzalo-theme="light"] body:not(.dark) {
 /* Accessibility fallbacks: Reduce Transparency & Increase Contrast */
 @media (prefers-reduced-transparency: reduce) {
   :root,
-  body.dark {
+  body.dark,
+  html[data-kvzalo-theme="dark"] {
     --kvz-glass-bg: var(--kvz-glass-opaque);
     --kvz-glass-bg-elevated: var(--kvz-glass-opaque);
+    --kvz-menu-bg: var(--kvz-glass-opaque);
     --kvz-glass-blur: none;
   }
 }
@@ -146,6 +151,7 @@ html[data-kvzalo-theme="light"] body:not(.dark) {
   :root {
     --kvz-glass-bg: var(--kvz-glass-opaque);
     --kvz-glass-bg-elevated: var(--kvz-glass-opaque);
+    --kvz-menu-bg: var(--kvz-glass-opaque);
     --kvz-glass-blur: none;
     --kvz-border-hairline: rgba(15, 23, 42, 0.30);
     --kvz-glass-border: rgba(15, 23, 42, 0.34);
@@ -307,12 +313,16 @@ a:focus-visible,
 
 body.PC:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page),
 body:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
-  --layer-background: transparent;
+  --layer-background: var(--kvz-bg-surface);
+  --layer-background-hover: var(--kvz-bg-hover);
+  --layer-background-subtle: var(--kvz-bg-elevated);
+  --layer-background-selected: var(--kvz-bg-active);
   --text-primary: var(--kvz-ink-primary);
   --text-secondary: var(--kvz-ink-secondary);
   --icon-primary: var(--kvz-ink-primary);
   --icon-secondary: var(--kvz-ink-secondary);
-  --WA100: var(--kvz-bg-surface);
+  --border: var(--kvz-border-hairline);
+  --border-subtle: var(--kvz-border-hairline);
   background:
     radial-gradient(ellipse 90% 60% at 50% -10%, rgba(0, 104, 255, 0.12), transparent 65%),
     var(--kvz-bg-base) !important;
@@ -422,6 +432,120 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   font-weight: 600;
 }
 
+.zlogin-layout input,
+.login-page__content input,
+.zl-modal input {
+  color: var(--kvz-ink-primary);
+  background: var(--kvz-bg-elevated);
+}
+
+/* ==========================================================================
+ * 2b. Universal Popovers, Menus, Modals & QR Overlays (All Form Factors)
+ *     Guarantees opaque, high-contrast surfaces and single crisp frames on
+ *     Phone, Foldable, Tablet, and Desktop in both Light and Dark modes.
+ * ========================================================================== */
+
+.popover-v2:has(> .zmenu-body),
+.popover-v3:has(> .zmenu-body),
+.popover-v2:has(> .zmenu-submenu),
+.popover-v3:has(> .zmenu-submenu) {
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.zmenu-body,
+.zmenu-submenu,
+.zl-dropdown,
+.qrs-popover,
+.popover-v2:not(:has(> .zmenu-body)):not(:has(> .zmenu-submenu)),
+.popover-v3:not(:has(> .zmenu-body)):not(:has(> .zmenu-submenu)) {
+  background: var(--kvz-menu-bg) !important;
+  background-color: var(--kvz-menu-bg) !important;
+  color: var(--kvz-ink-primary) !important;
+  border: 1px solid var(--kvz-border-hairline) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--kvz-glass-shadow) !important;
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+}
+
+.zmenu-item,
+.zmenu-item span,
+.zmenu-item div {
+  color: var(--kvz-ink-primary);
+}
+
+.zmenu-item:hover {
+  background: var(--kvz-bg-hover) !important;
+}
+
+.zmenu-separator {
+  background: var(--kvz-border-hairline) !important;
+}
+
+.zl-modal {
+  background: rgba(8, 12, 22, 0.52) !important;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.zl-modal__dialog,
+.zl-fl-dlg > .zl-fl-dlg__paper,
+.zl-dlg-paper,
+.zavi-modal .modal-inner,
+.modal-dialog {
+  background: var(--kvz-bg-surface) !important;
+  background-color: var(--kvz-bg-surface) !important;
+  color: var(--kvz-ink-primary) !important;
+  border: 1px solid var(--kvz-border-hairline) !important;
+  border-radius: 20px !important;
+  box-shadow: var(--kvz-glass-shadow) !important;
+  overflow-y: auto !important;
+  overflow-x: clip !important;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.zl-modal__dialog-body,
+.app-info,
+.app-info__body,
+.app-info__section {
+  background: var(--kvz-bg-surface) !important;
+  background-color: var(--kvz-bg-surface) !important;
+  color: var(--kvz-ink-primary) !important;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+
+.app-info__desc__title,
+.app-info__desc__line {
+  color: var(--kvz-ink-primary) !important;
+}
+
+.app-info__desc__line a {
+  color: var(--kvz-accent-ink) !important;
+}
+
+.login-qr__frame-qr .mask {
+  --text-primary: #0B1324;
+  background: rgba(255, 255, 255, 0.92) !important;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #0B1324 !important;
+  border-radius: 14px !important;
+  padding: 12px 16px !important;
+}
+
+.login-qr__frame-qr .mask span {
+  color: #0B1324 !important;
+  font-weight: 600 !important;
+}
+
 /* ==========================================================================
  * 3. Desktop & Wide Workspace Refinement (>= 1024px)
  *    macOS Split-View aesthetic: crisp 1px dividers, rounded selection cards,
@@ -495,25 +619,6 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   aside.compact-chat-info,
   #chatInfo {
     border-left: 1px solid var(--kvz-border-hairline) !important;
-  }
-
-  .zl-modal__dialog,
-  .zl-fl-dlg > .zl-fl-dlg__paper,
-  .zl-dlg-paper,
-  .modal-dialog {
-    border-radius: 20px !important;
-    border: 1px solid var(--kvz-border-hairline) !important;
-    box-shadow: var(--kvz-glass-shadow) !important;
-    overflow: hidden;
-  }
-
-  .popover-v2,
-  .popover-v3,
-  .zmenu-body,
-  .zl-dropdown {
-    border-radius: 14px !important;
-    border: 1px solid var(--kvz-border-hairline) !important;
-    box-shadow: var(--kvz-glass-shadow) !important;
   }
 }
 
@@ -1189,12 +1294,7 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
     min-width: 0 !important;
     max-width: calc(100dvw - 16px) !important;
     max-height: calc(100dvh - 36px - env(safe-area-inset-top, 0px)) !important;
-    overflow-y: auto !important;
-    overflow-x: clip !important;
-    overscroll-behavior: contain;
     border-radius: var(--kvz-radius-sheet) !important;
-    border: 1px solid var(--kvz-border-hairline) !important;
-    box-shadow: var(--kvz-glass-shadow) !important;
     box-sizing: border-box !important;
   }
 
@@ -1220,9 +1320,6 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   .zmenu-body {
     max-width: calc(100dvw - 16px) !important;
     min-width: 0 !important;
-    border-radius: 16px !important;
-    border: 1px solid var(--kvz-border-hairline) !important;
-    box-shadow: var(--kvz-glass-shadow) !important;
     box-sizing: border-box !important;
   }
 }

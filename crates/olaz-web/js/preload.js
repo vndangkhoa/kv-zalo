@@ -6186,6 +6186,7 @@ function bootstrapSessionRuntime(globalScope) {
           all: initial;
           display: block;
           --glass-bg: rgba(255, 255, 255, 0.80);
+          --panel-bg: rgba(255, 255, 255, 0.96);
           --glass-opaque: #FFFFFF;
           --glass-border: rgba(15, 23, 42, 0.11);
           --glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.92);
@@ -6207,6 +6208,7 @@ function bootstrapSessionRuntime(globalScope) {
         }
         :host([data-theme="dark"]) {
           --glass-bg: rgba(22, 30, 46, 0.82);
+          --panel-bg: rgba(19, 26, 40, 0.96);
           --glass-opaque: #141C2B;
           --glass-border: rgba(255, 255, 255, 0.13);
           --glass-specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.14);
@@ -6293,6 +6295,11 @@ function bootstrapSessionRuntime(globalScope) {
         .panel-grab-bar,
         .mc-top {
           -webkit-app-region: no-drag !important;
+        }
+        .pill,
+        .brand-hdr,
+        .panel-grab-bar,
+        .mc-top {
           touch-action: none;
         }
         :host([data-dragging="true"]) .pill,
@@ -6370,11 +6377,16 @@ function bootstrapSessionRuntime(globalScope) {
           width: 336px;
           max-width: calc(100dvw - 16px);
           max-height: calc(var(--kvz-vv-height, 100dvh) - 96px);
-          overflow-y: auto;
+          overflow-y: auto !important;
+          overflow-x: hidden !important;
+          -webkit-overflow-scrolling: touch;
           overscroll-behavior: contain;
-          padding: 15px;
+          touch-action: pan-y !important;
+          scrollbar-width: thin;
+          scrollbar-color: var(--border-subtle) transparent;
+          padding: 15px 15px 20px;
           border-radius: 22px;
-          background: var(--glass-bg);
+          background: var(--panel-bg);
           border: 1px solid var(--glass-border);
           box-shadow: var(--glass-shadow), var(--glass-specular);
           backdrop-filter: var(--glass-blur);
@@ -7228,7 +7240,7 @@ function bootstrapSessionRuntime(globalScope) {
           }
         }
       }
-      panel.style.maxHeight = Math.max(150, Math.floor(availStackH - siblingHeight)) + 'px';
+      panel.style.maxHeight = Math.max(180, Math.floor(Math.min(availStackH - siblingHeight, vp.vh - 96))) + 'px';
 
       const stackRect =
         typeof floatStack.getBoundingClientRect === 'function'
@@ -7365,7 +7377,6 @@ function bootstrapSessionRuntime(globalScope) {
     attachDragHandle(pill, { lockOrientationOnDrag: false });
     attachDragHandle(panelGrabBar, { lockOrientationOnDrag: true });
     attachDragHandle(brandHdr, { lockOrientationOnDrag: true });
-    attachDragHandle(panel, { lockOrientationOnDrag: true });
     attachDragHandle(mcTop, { lockOrientationOnDrag: true });
 
     const onViewportResize = () => layoutFloatingDeck(null);

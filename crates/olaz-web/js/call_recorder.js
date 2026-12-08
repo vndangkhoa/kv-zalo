@@ -3161,6 +3161,8 @@ function bootstrapCallRecorderRuntime(globalScope) {
     autoRow.setAttribute('for', 'callRecAuto');
     const autoLbl = doc.createElement('span');
     autoLbl.textContent = 'Auto-Record Calls (WebRTC)';
+    const autoSwitch = doc.createElement('span');
+    autoSwitch.className = 'ios-switch';
     const autoRecCb = doc.createElement('input');
     autoRecCb.type = 'checkbox';
     autoRecCb.id = 'callRecAuto';
@@ -3168,8 +3170,16 @@ function bootstrapCallRecorderRuntime(globalScope) {
     autoRecCb.addEventListener('change', () => {
       setPrefs({ autoRecord: Boolean(autoRecCb.checked) });
     });
+    const autoTrack = doc.createElement('span');
+    autoTrack.className = 'ios-track';
+    autoTrack.setAttribute('aria-hidden', 'true');
+    const autoThumb = doc.createElement('span');
+    autoThumb.className = 'ios-thumb';
+    autoTrack.appendChild(autoThumb);
+    autoSwitch.appendChild(autoRecCb);
+    autoSwitch.appendChild(autoTrack);
     autoRow.appendChild(autoLbl);
-    autoRow.appendChild(autoRecCb);
+    autoRow.appendChild(autoSwitch);
 
     const modeRow = doc.createElement('div');
     modeRow.className = 'row';
