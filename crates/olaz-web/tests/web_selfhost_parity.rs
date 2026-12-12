@@ -1545,6 +1545,14 @@ async fn browser_preload_multi_account_pin_vault_sw_and_cli_smoke() {
             && !olaz_web::PRELOAD_JS.contains("window.confirm("),
         "PRELOAD_JS must not use native blocking window.prompt/window.confirm dialogs"
     );
+    assert!(olaz_web::PRELOAD_JS.contains(r#":host([data-dock="edge"]) .pill"#));
+    assert!(olaz_web::PRELOAD_JS.contains("host.setAttribute('data-dock', dockMode)"));
+    let mobile_css = std::fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/mobile.css"),
+    )
+    .unwrap();
+    assert!(mobile_css.contains("#main-tab .leftbar-tab .mmi-icon-wr"));
+    assert!(mobile_css.contains("#header:has(.kvzalo-mobile-back-btn) .conv-back-btn"));
     let zd_transformed = olaz_web::transform_bundle_asset_opt(
         "pc-dist/zd-worker.cfeba43a9a8e4e40dda3.js",
         b"self.onmessage = function () {};",

@@ -1135,9 +1135,42 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
     transition: background-color 0.16s ease, transform 0.12s ease;
   }
 
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .leftbar-tab,
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .nav__tabs__bottom__btn {
+    color: var(--kvz-ink-secondary) !important;
+    background: transparent !important;
+  }
+
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .leftbar-tab .mmi-icon-wr,
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .leftbar-tab:hover .mmi-icon-wr,
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .leftbar-tab.selected .mmi-icon-wr {
+    width: auto !important;
+    height: auto !important;
+    background: transparent !important;
+    border-radius: 0 !important;
+  }
+
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .leftbar-tab i,
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .leftbar-tab svg,
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .nav__tabs__bottom__btn i,
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .nav__tabs__bottom__btn svg {
+    color: inherit !important;
+  }
+
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .leftbar-tab .internal-icon {
+    font-size: 1.5rem !important;
+  }
+
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .leftbar-tab:active,
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .nav__tabs__bottom__btn:active {
+    background: var(--kvz-bg-hover) !important;
+    transform: scale(0.94);
+  }
+
   html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .leftbar-tab.selected,
-  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .leftbar-tab[aria-selected="true"] {
-    background: var(--kvz-accent-soft) !important;
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .leftbar-tab[aria-selected="true"],
+  html:not([data-kvzalo-mobile-pane="chat"]) #main-tab .nav__tabs__bottom__btn.selected {
+    background: var(--kvz-accent-soft-hover) !important;
     color: var(--kvz-accent-ink) !important;
   }
 
@@ -1187,6 +1220,10 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
 
   .kvzalo-mobile-back-btn {
     display: inline-flex;
+  }
+
+  #header:has(.kvzalo-mobile-back-btn) .conv-back-btn {
+    display: none !important;
   }
 
   /* Conversation & Contact List Items */

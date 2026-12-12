@@ -6295,6 +6295,8 @@ function bootstrapSessionRuntime(globalScope) {
       mobileViewportMql && mobileViewportMql.matches ? 'true' : 'false'
     );
     host.setAttribute('data-dragging', 'false');
+    host.setAttribute('data-dock', 'float');
+    host.setAttribute('data-edge-x', 'right');
 
     const shadow = host.attachShadow({ mode: 'open' });
     shieldShadowRootEvents(shadow);
@@ -6386,11 +6388,14 @@ function bootstrapSessionRuntime(globalScope) {
           pointer-events: auto;
         }
         .pill {
+          position: relative;
           display: inline-flex;
           align-items: center;
-          gap: 7px;
-          min-height: 34px;
-          padding: 5px 11px 5px 7px;
+          justify-content: center;
+          gap: 0;
+          width: 38px;
+          height: 38px;
+          padding: 0;
           border-radius: 999px;
           background: var(--glass-bg);
           border: 1px solid var(--glass-border);
@@ -6403,7 +6408,16 @@ function bootstrapSessionRuntime(globalScope) {
           color: var(--ink-primary);
           backdrop-filter: var(--glass-blur);
           -webkit-backdrop-filter: var(--glass-blur);
-          transition: border-color 0.15s ease, transform 0.12s ease;
+          opacity: 0.92;
+          transition: border-color 0.15s ease, transform 0.12s ease, opacity 0.15s ease, border-radius 0.18s ease;
+        }
+        .pill:hover,
+        .pill:focus-visible,
+        .pill[aria-expanded="true"] {
+          opacity: 1;
+        }
+        .pill:active {
+          transform: scale(0.94);
         }
         :host,
         .wrap,
@@ -6480,15 +6494,79 @@ function bootstrapSessionRuntime(globalScope) {
           display: block;
         }
         .dot {
-          width: 7px;
-          height: 7px;
+          position: absolute;
+          right: 5px;
+          bottom: 5px;
+          width: 9px;
+          height: 9px;
           border-radius: 50%;
           background: #10b981;
-          box-shadow: 0 0 8px rgba(16, 185, 129, 0.75);
-          flex: none;
+          border: 2px solid var(--glass-opaque);
+          box-shadow: none;
+          pointer-events: none;
         }
         .pill-label {
+          position: absolute;
+          top: 50%;
+          right: calc(100% + 8px);
+          transform: translateY(-50%) translateX(4px);
+          padding: 5px 10px;
+          border-radius: 999px;
+          background: var(--panel-bg);
+          border: 1px solid var(--glass-border);
+          box-shadow: var(--glass-shadow);
+          color: var(--ink-primary);
+          font-size: 12px;
+          font-weight: 600;
           white-space: nowrap;
+          opacity: 0;
+          pointer-events: none;
+          transition: opacity 0.15s ease, transform 0.15s ease;
+        }
+        :host([data-edge-x="left"]) .pill-label {
+          right: auto;
+          left: calc(100% + 8px);
+          transform: translateY(-50%) translateX(-4px);
+        }
+        :host([data-dock="float"][data-dragging="false"]) .pill:hover .pill-label {
+          opacity: 1;
+          transform: translateY(-50%) translateX(0);
+        }
+        .pill:focus-visible .pill-label {
+          opacity: 1;
+          transform: translateY(-50%) translateX(0);
+        }
+        .pill[aria-expanded="true"] .pill-label {
+          opacity: 0 !important;
+        }
+        :host([data-dock="edge"]) .pill {
+          width: 30px;
+          height: 48px;
+          border-radius: 16px 0 0 16px;
+          border-right-width: 0;
+          opacity: 0.88;
+        }
+        :host([data-dock="edge"][data-edge-x="left"]) .pill {
+          border-radius: 0 16px 16px 0;
+          border-right-width: 1px;
+          border-left-width: 0;
+        }
+        :host([data-dock="edge"]) .brand-logo {
+          width: 20px;
+          height: 20px;
+        }
+        :host([data-dock="edge"]) .dot {
+          right: 3px;
+          bottom: 7px;
+          width: 8px;
+          height: 8px;
+        }
+        :host([data-dock="edge"][data-edge-x="left"]) .dot {
+          right: auto;
+          left: 3px;
+        }
+        :host([data-dock="edge"]) .pill-label {
+          display: none;
         }
         .panel {
           display: none;
@@ -6948,14 +7026,6 @@ function bootstrapSessionRuntime(globalScope) {
             width: calc(100dvw - 16px);
             max-width: 360px;
           }
-          :host([data-mobile-pane="chat"]) .pill {
-            min-height: 36px;
-            padding: 4px 10px 4px 6px;
-            font-size: 12px;
-          }
-          :host([data-mobile-pane="chat"]) .pill-slot {
-            display: none;
-          }
         }
 
         @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
@@ -7196,6 +7266,7 @@ function bootstrapSessionRuntime(globalScope) {
     let isWipeConfirmOpen = false;
     let suppressNextPillClick = false;
     let currentStackDir = 'above'; // 'above' | 'below'
+    let dockMode = 'float';
 
     const EDGE_PAD = 8;
     const STACK_GAP = 10;
@@ -7251,10 +7322,8 @@ function bootstrapSessionRuntime(globalScope) {
         (vwHint > 0 && vwHint < 600);
       const isLogin = /\/login\.html$/i.test(window.location.pathname || '');
       if (isMobile) {
-        if (!isLogin && (getRootMobilePane() || 'list') === 'chat') {
-          return { edgeX: 'right', offsetX: 12, edgeY: 'bottom', offsetY: 102 };
-        }
-        return { edgeX: 'right', offsetX: 12, edgeY: 'bottom', offsetY: isLogin ? 18 : 78 };
+        const vhHint = Number(window.innerHeight) > 0 ? Number(window.innerHeight) : 780;
+        return { edgeX: 'right', offsetX: 0, edgeY: 'bottom', offsetY: Math.max(120, Math.round(vhHint * 0.3)) };
       }
       if (isLogin) {
         return { edgeX: 'right', offsetX: 16, edgeY: 'bottom', offsetY: 18 };
@@ -7286,7 +7355,16 @@ function bootstrapSessionRuntime(globalScope) {
     const layoutFloatingDeck = (lockedOrientation) => {
       const vp = getViewportMetrics();
       syncViewportCssVars(vp);
+      const isEdgeDock =
+        Boolean(mobileViewportMql && mobileViewportMql.matches) || (vp.vw > 0 && vp.vw < 600);
+      dockMode = isEdgeDock ? 'edge' : 'float';
+      try {
+        host.setAttribute('data-dock', dockMode);
+      } catch {}
       const anchor = customAnchor || getDefaultPillAnchor(vp.vw);
+      try {
+        host.setAttribute('data-edge-x', anchor.edgeX === 'left' ? 'left' : 'right');
+      } catch {}
 
       if (vp.vw <= 0 || vp.vh <= 0) {
         if (anchor.edgeX === 'left') {
@@ -7310,19 +7388,16 @@ function bootstrapSessionRuntime(globalScope) {
       const pillW = pillRect && pillRect.width > 0 ? pillRect.width : 148;
       const pillH = pillRect && pillRect.height > 0 ? pillRect.height : 38;
 
-      const rawX =
-        anchor.edgeX === 'left'
-          ? vp.left + anchor.offsetX
-          : vp.right - pillW - anchor.offsetX;
-      const rawY =
-        anchor.edgeY === 'top'
-          ? vp.top + anchor.offsetY
-          : vp.bottom - pillH - anchor.offsetY;
-
-      const maxLeft = Math.max(vp.left + EDGE_PAD, vp.right - pillW - EDGE_PAD);
-      const maxTop = Math.max(vp.top + EDGE_PAD, vp.bottom - pillH - EDGE_PAD);
-      const pillLeft = Math.min(maxLeft, Math.max(vp.left + EDGE_PAD, rawX));
-      const pillTop = Math.min(maxTop, Math.max(vp.top + EDGE_PAD, rawY));
+      const offX = isEdgeDock ? 0 : anchor.offsetX;
+      const padX = isEdgeDock ? 0 : EDGE_PAD;
+      const padTop = isEdgeDock ? 64 : EDGE_PAD;
+      const padBottom = isEdgeDock ? 96 : EDGE_PAD;
+      const rawX = anchor.edgeX === 'left' ? vp.left + offX : vp.right - pillW - offX;
+      const rawY = anchor.edgeY === 'top' ? vp.top + anchor.offsetY : vp.bottom - pillH - anchor.offsetY;
+      const maxLeft = Math.max(vp.left + padX, vp.right - pillW - padX);
+      const maxTop = Math.max(vp.top + padTop, vp.bottom - pillH - padBottom);
+      const pillLeft = Math.min(maxLeft, Math.max(vp.left + padX, rawX));
+      const pillTop = Math.min(maxTop, Math.max(vp.top + padTop, rawY));
 
       wrapEl.style.left = Math.round(pillLeft) + 'px';
       wrapEl.style.top = Math.round(pillTop) + 'px';
@@ -7440,16 +7515,20 @@ function bootstrapSessionRuntime(globalScope) {
           if (typeof moveEv.preventDefault === 'function') moveEv.preventDefault();
           const vp = getViewportMetrics();
           if (vp.vw <= 0 || vp.vh <= 0) return;
-          const maxL = Math.max(vp.left + EDGE_PAD, vp.right - pillW - EDGE_PAD);
+          const padX = dockMode === 'edge' ? 0 : EDGE_PAD;
+          const maxL = Math.max(vp.left + padX, vp.right - pillW - padX);
           const maxT = Math.max(vp.top + EDGE_PAD, vp.bottom - pillH - EDGE_PAD);
-          const nextL = Math.min(maxL, Math.max(vp.left + EDGE_PAD, startLeft + dx));
+          const nextL = Math.min(maxL, Math.max(vp.left + padX, startLeft + dx));
           const nextT = Math.min(maxT, Math.max(vp.top + EDGE_PAD, startTop + dy));
           const edgeX = nextL + pillW / 2 < vp.left + vp.vw / 2 ? 'left' : 'right';
           const edgeY = nextT + pillH / 2 < vp.top + vp.vh / 2 ? 'top' : 'bottom';
-          const offsetX = Math.max(
-            EDGE_PAD,
-            Math.round(edgeX === 'left' ? nextL - vp.left : vp.right - (nextL + pillW))
-          );
+          const offsetX =
+            dockMode === 'edge'
+              ? 0
+              : Math.max(
+                  EDGE_PAD,
+                  Math.round(edgeX === 'left' ? nextL - vp.left : vp.right - (nextL + pillW))
+                );
           const offsetY = Math.max(
             EDGE_PAD,
             Math.round(edgeY === 'top' ? nextT - vp.top : vp.bottom - (nextT + pillH))
