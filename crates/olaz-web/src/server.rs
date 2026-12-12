@@ -694,7 +694,14 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<SharedState>) -> Re
         if let Some(asset) = state.bundle.get_asset(&head.raw_target) {
             let lower_path = head.path.to_ascii_lowercase();
             let is_html = lower_path.ends_with(".html") || lower_path.ends_with(".htm");
+            let is_revalidating_bundle_code =
+                lower_path.ends_with(".js") || lower_path.ends_with(".css");
             if !is_html {
+                let cache_ctrl = if is_revalidating_bundle_code {
+                    "private, no-cache"
+                } else {
+                    "private, max-age=300"
+                };
                 let etag = format!("W/\"{}-{:x}\"", state.runtime_tag, asset.bytes.len());
                 if head
                     .header("if-none-match")
@@ -704,12 +711,13 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<SharedState>) -> Re
                         concat!(
                             "HTTP/1.1 304 Not Modified\r\n",
                             "ETag: {etag}\r\n",
-                            "Cache-Control: private, max-age=300\r\n",
+                            "Cache-Control: {cache_ctrl}\r\n",
                             "Content-Length: 0\r\n",
                             "Connection: close\r\n",
                             "\r\n"
                         ),
                         etag = etag,
+                        cache_ctrl = cache_ctrl,
                     );
                     stream.write_all(resp_304.as_bytes()).await?;
                     stream.flush().await?;
@@ -722,7 +730,7 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<SharedState>) -> Re
                     &asset.content_type,
                     &asset.bytes,
                     &[
-                        ("Cache-Control", "private, max-age=300"),
+                        ("Cache-Control", cache_ctrl),
                         ("ETag", etag.as_str()),
                     ],
                     head.method == "HEAD",

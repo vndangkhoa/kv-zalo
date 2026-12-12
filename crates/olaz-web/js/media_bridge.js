@@ -2137,18 +2137,25 @@ function bootstrapMediaPreviewRuntime(globalScope) {
       winRoot.$zFileManager = {};
     }
     const fm = winRoot.$zFileManager;
+    const prevGetPhotoWithPaths =
+      typeof fm.getPhotoWithPaths === 'function' ? fm.getPhotoWithPaths.bind(fm) : null;
     const fmExtensions = {
-      getPhotoWithPaths: async (paths) => {
-        const out = {};
-        if (!Array.isArray(paths)) return out;
-        for (const p of paths) {
-          if (typeof p !== 'string' || !p) continue;
-          const entry = await readVfsEntryWithIdbFallback(p);
-          if (entry && !entry.isDir && entry.data) {
-            out[p] = core.denoiseBuffer(entry.data);
+      getPhotoWithPaths: async (titleOrPaths, defaultPath, options) => {
+        if (Array.isArray(titleOrPaths)) {
+          const out = {};
+          for (const p of titleOrPaths) {
+            if (typeof p !== 'string' || !p) continue;
+            const entry = await readVfsEntryWithIdbFallback(p);
+            if (entry && !entry.isDir && entry.data) {
+              out[p] = core.denoiseBuffer(entry.data);
+            }
           }
+          return out;
         }
-        return out;
+        if (prevGetPhotoWithPaths) {
+          return prevGetPhotoWithPaths(titleOrPaths, defaultPath, options);
+        }
+        return { photoPaths: [], photoResults: [] };
       },
       getFileBlob: async (p) => {
         const entry = await readVfsEntryWithIdbFallback(p);
@@ -2178,16 +2185,60 @@ function bootstrapMediaPreviewRuntime(globalScope) {
         await writeAndPersistVfsFile(destPath, bytes);
         return true;
       },
-      readChunksArrayObject: async (p, chunkSize = 65536) => {
-        const entry = await readVfsEntryWithIdbFallback(p);
-        if (!entry || entry.isDir) throw makeFsError('ENOENT', normPath(p));
-        const clean = core.denoiseBuffer(entry.data || new Uint8Array(0));
-        const cs = Math.max(1, Number(chunkSize) || 65536);
-        const chunks = [];
-        for (let off = 0; off < clean.byteLength; off += cs) {
-          chunks.push(clean.slice(off, off + cs));
+      readChunksArrayObject: async (
+        sessIdOrPath,
+        fileObjOrChunkSize = 65536,
+        chunkSizeArg,
+        partOpt = {},
+        _secureOpts = null,
+        _isLastPart = false
+      ) => {
+        const isSixArgUpload =
+          fileObjOrChunkSize &&
+          (typeof fileObjOrChunkSize === 'object' || typeof fileObjOrChunkSize === 'string') &&
+          (chunkSizeArg !== undefined || typeof fileObjOrChunkSize === 'object');
+        if (!isSixArgUpload) {
+          const entry = await readVfsEntryWithIdbFallback(sessIdOrPath);
+          if (!entry || entry.isDir) throw makeFsError('ENOENT', normPath(sessIdOrPath));
+          const clean = core.denoiseBuffer(entry.data || new Uint8Array(0));
+          const cs = Math.max(1, Number(fileObjOrChunkSize) || 65536);
+          const chunks = [];
+          for (let off = 0; off < clean.byteLength; off += cs) {
+            chunks.push(clean.slice(off, off + cs));
+          }
+          return chunks;
         }
-        return chunks;
+
+        const rawPath =
+          typeof fileObjOrChunkSize === 'string'
+            ? fileObjOrChunkSize
+            : fileObjOrChunkSize && fileObjOrChunkSize.path;
+        if (!rawPath) throw makeFsError('ENOENT', '');
+        const entry = await readVfsEntryWithIdbFallback(rawPath);
+        if (!entry || entry.isDir) throw makeFsError('ENOENT', normPath(rawPath));
+        const clean = core.denoiseBuffer(entry.data || new Uint8Array(0));
+        const cs = Math.max(1024, Number(chunkSizeArg) || 256 * 1024);
+        const totalChunks = Math.max(1, Math.ceil(clean.byteLength / cs));
+        const startId = Math.max(1, Number(partOpt && partOpt.startChunkId) || 1);
+        const endId = Math.min(totalChunks, Number(partOpt && partOpt.endChunkId) || totalChunks);
+        const refHash = partOpt && partOpt.refHash ? partOpt.refHash : null;
+        const chunks = [];
+
+        for (let cid = startId; cid <= endId; cid++) {
+          const offset = (cid - 1) * cs;
+          const end = Math.min(clean.byteLength, offset + cs);
+          const slice = clean.subarray(offset, end);
+          const ab = slice.buffer.slice(slice.byteOffset, slice.byteOffset + slice.byteLength);
+          if (refHash && refHash.hash && typeof refHash.hash.append === 'function' && ab.byteLength > 0) {
+            try {
+              refHash.hash.append(ab);
+              refHash.size = (Number(refHash.size) || 0) + ab.byteLength;
+            } catch {}
+          }
+          chunks.push(ab);
+        }
+
+        return { chunks, noChunk: totalChunks };
       },
       getFileArrayBuffer: async (p) => {
         const entry = await readVfsEntryWithIdbFallback(p);
@@ -2305,6 +2356,9 @@ function bootstrapMediaPreviewRuntime(globalScope) {
     if (!winRoot.$zpc || typeof winRoot.$zpc !== 'object') {
       winRoot.$zpc = {};
     }
+    if (!winRoot.$zpc.zprocess || typeof winRoot.$zpc.zprocess !== 'object') {
+      winRoot.$zpc.zprocess = { getActiveResourcesInfo: () => [] };
+    }
     const existingZfile =
       Object.prototype.hasOwnProperty.call(winRoot.$zpc, 'zfile') &&
       winRoot.$zpc.zfile &&
@@ -2316,6 +2370,26 @@ function bootstrapMediaPreviewRuntime(globalScope) {
       getChecksum: (p) => winRoot.$zFileManager.zfileGetChecksum(p),
       compareChecksum: (p, exp) => winRoot.$zFileManager.testChecksum(p, exp),
       findNoiseSignature: (p) => winRoot.$zFileManager.zfileFindNoiseSignature(p),
+      readFileByChunksForUpload: async (sessId, fileObj, opts = {}) => {
+        const part = (opts && opts.part) || {};
+        const hash = (opts && opts.hash) || {};
+        return winRoot.$zFileManager.readChunksArrayObject(
+          sessId,
+          fileObj,
+          part.chunkSize,
+          {
+            startChunkId: part.startChunkId,
+            endChunkId: part.endChunkId,
+            refHash: {
+              hash: hash.ref,
+              last: hash.last,
+              size: hash.size,
+            },
+          },
+          opts ? opts.secure : undefined,
+          Boolean(part.isLastPart)
+        );
+      },
     });
   }
 
@@ -2621,10 +2695,10 @@ function bootstrapMediaPreviewRuntime(globalScope) {
     closeBtn.setAttribute('aria-label', 'Close media preview');
     closeBtn.textContent = '\u00d7';
     closeBtn.style.cssText =
-      'position:fixed;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));' +
-      'z-index:2147483646;width:44px;height:44px;border-radius:22px;' +
+      'position:fixed;top:max(4px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));' +
+      'z-index:2147483646;width:36px;height:36px;border-radius:18px;' +
       'border:1px solid rgba(255,255,255,0.18);background:rgba(15,23,42,0.82);color:#f8fafc;' +
-      'font-size:26px;line-height:1;display:flex;align-items:center;justify-content:center;' +
+      'font-size:22px;line-height:1;display:flex;align-items:center;justify-content:center;' +
       'cursor:pointer;padding:0;touch-action:manipulation;';
 
     const iframe = winRoot.document.createElement('iframe');

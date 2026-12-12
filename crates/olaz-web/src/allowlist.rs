@@ -19,7 +19,7 @@ use thiserror::Error;
 use url::Url;
 
 /// Exact domain suffixes permitted through the stateless Zalo web relay.
-pub const ALLOWED_ZALO_SUFFIXES: [&str; 21] = [
+pub const ALLOWED_ZALO_SUFFIXES: [&str; 22] = [
     "zalo.me",
     "zalo.vn",
     "zalo.ai",
@@ -41,6 +41,7 @@ pub const ALLOWED_ZALO_SUFFIXES: [&str; 21] = [
     "zingmp3.vn",
     "zingmp3.com",
     "zingtv.vn",
+    "zbox.vn",
 ];
 
 /// Configuration for [`AllowlistValidator`].

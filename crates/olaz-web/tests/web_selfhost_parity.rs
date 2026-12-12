@@ -2243,7 +2243,7 @@ async fn zero_copy_asar_caching_etag_and_concurrent_burst_test() {
     assert_eq!(chunk_resp.status(), 200);
     assert_eq!(
         chunk_resp.headers().get("cache-control").unwrap(),
-        "private, max-age=300"
+        "private, no-cache"
     );
     let etag = chunk_resp
         .headers()
@@ -2263,6 +2263,10 @@ async fn zero_copy_asar_caching_etag_and_concurrent_burst_test() {
         .await
         .unwrap();
     assert_eq!(reval_resp.status(), 304);
+    assert_eq!(
+        reval_resp.headers().get("cache-control").unwrap(),
+        "private, no-cache"
+    );
     assert!(reval_resp.bytes().await.unwrap().is_empty());
 
     // 64 concurrent full-body chunk downloads must all return 200 OK with exact byte length
@@ -2789,5 +2793,189 @@ fn crypto_subtle_polyfill_rsa_zdb4_binnet_and_sqlite_backup_parity() {
     }
     let parsed: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(parsed["ok"], true);
+}
+
+#[tokio::test]
+async fn photo_upload_multipart_relay_cache_policy_and_bridge_spec_parity() {
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine as _;
+    use olaz_web::{is_allowed_zalo_domain, web_bridge_spec_script};
+    use std::sync::{Arc, Mutex};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    // 1. `zbox.vn` & `cloud.zbox.vn` allowlist parity
+    assert!(is_allowed_zalo_domain("cloud.zbox.vn"));
+    assert!(is_allowed_zalo_domain("zbox.vn"));
+
+    // 2. `web_bridge_spec_script()` exposes the new photo/upload helpers
+    let spec_script = web_bridge_spec_script();
+    for member in [
+        "$zFileManager.getPhotoWithPaths",
+        "$zFileManager.writeBlobToPath",
+        "$zFileManager.getFileBlobURL",
+        "$zFileManager.readChunksArrayObject",
+    ] {
+        assert!(
+            spec_script.contains(member),
+            "expected bridge spec to declare {member}"
+        );
+    }
+
+    // 3. Static bundle Cache-Control policy: `.js`/`.css` -> `private, no-cache`, non-code static -> `private, max-age=300`
+    let mut mem = std::collections::BTreeMap::new();
+    mem.insert("index.html".to_string(), b"<!doctype html><html><head></head><body>ok</body></html>".to_vec());
+    mem.insert("app.css".to_string(), b"body{color:#000}".to_vec());
+    mem.insert("chunk.js".to_string(), b"console.log(1);".to_vec());
+    mem.insert("logo.png".to_string(), b"\x89PNG\r\n\x1a\nfake".to_vec());
+    let bundle = BundleProvider::from_memory(mem);
+
+    // Local mock upstream HTTP server capturing headers + binary multipart body verbatim
+    let captured: Arc<Mutex<Option<(String, Vec<u8>)>>> = Arc::new(Mutex::new(None));
+    let captured_srv = Arc::clone(&captured);
+    let mock_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mock_addr = mock_listener.local_addr().unwrap();
+    let mock_task = tokio::spawn(async move {
+        if let Ok((mut sock, _)) = mock_listener.accept().await {
+            let mut buf = Vec::new();
+            let mut tmp = [0u8; 4096];
+            loop {
+                let n = sock.read(&mut tmp).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&tmp[..n]);
+                if let Some(hdr_end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let hdr_str = String::from_utf8_lossy(&buf[..hdr_end]).to_string();
+                    let cl = hdr_str
+                        .lines()
+                        .find_map(|l| {
+                            let (k, v) = l.split_once(':')?;
+                            if k.trim().eq_ignore_ascii_case("content-length") {
+                                v.trim().parse::<usize>().ok()
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or(0);
+                    let body_start = hdr_end + 4;
+                    while buf.len() < body_start + cl {
+                        let m = sock.read(&mut tmp).await.unwrap();
+                        if m == 0 {
+                            break;
+                        }
+                        buf.extend_from_slice(&tmp[..m]);
+                    }
+                    let body_bytes = buf[body_start..body_start + cl].to_vec();
+                    *captured_srv.lock().unwrap() = Some((hdr_str, body_bytes));
+                    let resp_body = br#"{"error_code":0,"data":{"photoId":"p123","finished":1}}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        resp_body.len()
+                    );
+                    sock.write_all(resp.as_bytes()).await.unwrap();
+                    sock.write_all(resp_body).await.unwrap();
+                    sock.flush().await.unwrap();
+                    break;
+                }
+            }
+        }
+    });
+
+    let mut dns_overrides = HashMap::new();
+    dns_overrides.insert(
+        "files-wpa.chat.zalo.me".to_string(),
+        vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
+    );
+    let server = start_web_server(WebServerConfig {
+        listen_addr: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+        bundle,
+        token: None,
+        allowlist: AllowlistConfig {
+            allow_loopback_upstream_for_tests: true,
+            dns_overrides,
+        },
+    })
+    .await
+    .unwrap();
+    let base = format!("http://{}", server.local_addr());
+    let client = reqwest::Client::new();
+
+    for (path, expected_cc) in [
+        ("chunk.js", "private, no-cache"),
+        ("app.css", "private, no-cache"),
+        ("logo.png", "private, max-age=300"),
+    ] {
+        let resp = client.get(format!("{base}/{path}")).send().await.unwrap();
+        assert_eq!(resp.status(), 200);
+        assert_eq!(
+            resp.headers().get("cache-control").unwrap(),
+            expected_cc,
+            "unexpected Cache-Control for {path}"
+        );
+    }
+
+    // 4. Multipart binary upload through `POST /__olaz/http` preserves exact bytes, boundary, and cookie
+    let boundary = "----OlazFormBoundaryTest1234";
+    let mut multipart_body = Vec::new();
+    multipart_body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"chunkContent\"; filename=\"test.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    multipart_body.extend_from_slice(&[0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
+    multipart_body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+    let encoded_hdrs = STANDARD.encode(
+        serde_json::to_vec(&json!({
+            "Content-Type": format!("multipart/form-data; boundary={boundary}")
+        }))
+        .unwrap(),
+    );
+    let relay_resp = client
+        .post(format!("{base}/__olaz/http"))
+        .header(
+            "X-Olaz-Target",
+            format!(
+                "http://files-wpa.chat.zalo.me:{}/api/group/photo_original/upload?type=11",
+                mock_addr.port()
+            ),
+        )
+        .header("X-Olaz-Method", "POST")
+        .header("X-Olaz-Headers", encoded_hdrs)
+        .header("X-Olaz-Cookie", "zpw_sek=test_upload_cookie")
+        .header("Content-Type", "application/octet-stream")
+        .body(multipart_body.clone())
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(relay_resp.status(), 200);
+    assert_eq!(
+        relay_resp.headers().get("x-olaz-upstream-status").unwrap(),
+        "200"
+    );
+    let json_out: Value = relay_resp.json().await.unwrap();
+    assert_eq!(json_out["error_code"], 0);
+    assert_eq!(json_out["data"]["photoId"], "p123");
+
+    let (up_hdrs, up_body) = captured
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("upstream must receive request");
+    let up_lower = up_hdrs.to_ascii_lowercase();
+    assert!(
+        up_lower.contains(&format!("content-type: multipart/form-data; boundary={boundary}").to_ascii_lowercase()),
+        "upstream Content-Type mismatch: {up_hdrs}"
+    );
+    assert!(
+        up_lower.contains("cookie: zpw_sek=test_upload_cookie"),
+        "upstream Cookie missing: {up_hdrs}"
+    );
+    assert_eq!(up_body, multipart_body);
+
+    mock_task.abort();
+    server.shutdown().await;
 }
 

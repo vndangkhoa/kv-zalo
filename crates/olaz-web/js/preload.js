@@ -86,6 +86,7 @@ function bootstrapSessionRuntime(globalScope) {
     'zingmp3.vn',
     'zingmp3.com',
     'zingtv.vn',
+    'zbox.vn',
   ];
 
   // ==========================================================================
@@ -996,6 +997,29 @@ function bootstrapSessionRuntime(globalScope) {
     }
   }
 
+  function deleteHeaderCaseInsensitive(headersOut, targetLower) {
+    if (!headersOut || typeof headersOut !== 'object') return;
+    for (const k of Object.keys(headersOut)) {
+      if (k.toLowerCase() === targetLower) {
+        delete headersOut[k];
+      }
+    }
+  }
+
+  function hasHeaderCaseInsensitive(headersOut, targetLower) {
+    if (!headersOut || typeof headersOut !== 'object') return false;
+    return Object.keys(headersOut).some((k) => k.toLowerCase() === targetLower);
+  }
+
+  function isFormDataLike(v) {
+    if (!v || typeof v !== 'object') return false;
+    if (typeof FormData !== 'undefined' && v instanceof FormData) return true;
+    return (
+      Object.prototype.toString.call(v) === '[object FormData]' &&
+      typeof v.entries === 'function'
+    );
+  }
+
   async function serializeFetchBody(body, headersOut) {
     if (body === undefined || body === null) return null;
     if (typeof body === 'string') {
@@ -1006,26 +1030,74 @@ function bootstrapSessionRuntime(globalScope) {
     if (ArrayBuffer.isView(body)) {
       return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
     }
-    if (typeof Blob !== 'undefined' && body instanceof Blob) {
-      if (body.type && !headersOut['content-type'] && !headersOut['Content-Type']) {
-        headersOut['Content-Type'] = body.type;
+    if (isFormDataLike(body)) {
+      deleteHeaderCaseInsensitive(headersOut, 'content-type');
+      const boundary = '----OlazFormBoundary' + core.bytesToHex(core.csprngBytes(8));
+      const enc = new TextEncoder();
+      const escDisp = (s) =>
+        String(s ?? '')
+          .replace(/\r/g, '')
+          .replace(/\n/g, '')
+          .replace(/"/g, '\\"');
+      const parts = [];
+      for (const [rawName, rawVal] of body.entries()) {
+        const fieldName = escDisp(rawName);
+        if (rawVal && typeof rawVal === 'object' && typeof rawVal.arrayBuffer === 'function') {
+          const filename = escDisp(
+            typeof rawVal.name === 'string' && rawVal.name ? rawVal.name : 'blob'
+          );
+          const mime = (
+            typeof rawVal.type === 'string' && rawVal.type
+              ? rawVal.type
+              : 'application/octet-stream'
+          ).replace(/[\r\n]+/g, ' ');
+          parts.push(
+            enc.encode(
+              '--' +
+                boundary +
+                '\r\nContent-Disposition: form-data; name="' +
+                fieldName +
+                '"; filename="' +
+                filename +
+                '"\r\nContent-Type: ' +
+                mime +
+                '\r\n\r\n'
+            )
+          );
+          parts.push(new Uint8Array(await rawVal.arrayBuffer()));
+          parts.push(enc.encode('\r\n'));
+        } else {
+          parts.push(
+            enc.encode(
+              '--' +
+                boundary +
+                '\r\nContent-Disposition: form-data; name="' +
+                fieldName +
+                '"\r\n\r\n' +
+                String(rawVal ?? '') +
+                '\r\n'
+            )
+          );
+        }
       }
-      return new Uint8Array(await body.arrayBuffer());
+      parts.push(enc.encode('--' + boundary + '--\r\n'));
+      headersOut['Content-Type'] = 'multipart/form-data; boundary=' + boundary;
+      return core.concatU8(parts);
     }
     if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
-      if (!headersOut['content-type'] && !headersOut['Content-Type']) {
+      if (!hasHeaderCaseInsensitive(headersOut, 'content-type')) {
         headersOut['Content-Type'] = 'application/x-www-form-urlencoded;charset=UTF-8';
       }
       return new TextEncoder().encode(body.toString());
     }
-    if (typeof FormData !== 'undefined' && body instanceof FormData && typeof Response !== 'undefined') {
-      const tmpResp = new Response(body);
-      const ct = tmpResp.headers.get('content-type');
-      if (ct) {
-        delete headersOut['content-type'];
-        headersOut['Content-Type'] = ct;
+    if (
+      (typeof Blob !== 'undefined' && body instanceof Blob) ||
+      (typeof body === 'object' && typeof body.arrayBuffer === 'function')
+    ) {
+      if (body.type && !hasHeaderCaseInsensitive(headersOut, 'content-type')) {
+        headersOut['Content-Type'] = body.type;
       }
-      return new Uint8Array(await tmpResp.arrayBuffer());
+      return new Uint8Array(await body.arrayBuffer());
     }
     return body;
   }
@@ -1150,6 +1222,13 @@ function bootstrapSessionRuntime(globalScope) {
         signal: (init && init.signal) || (input && input.signal) || undefined,
       };
       if (bodyPayload !== null && bodyPayload !== undefined) {
+        if (
+          bodyPayload instanceof Uint8Array ||
+          bodyPayload instanceof ArrayBuffer ||
+          ArrayBuffer.isView(bodyPayload)
+        ) {
+          relayHeaders['Content-Type'] = 'application/octet-stream';
+        }
         relayInit.body = bodyPayload;
       }
 
@@ -1519,6 +1598,15 @@ function bootstrapSessionRuntime(globalScope) {
               'X-Olaz-Method': this._method,
               'X-Olaz-Headers': encodeHeadersB64(hdrs),
             };
+            if (
+              payload !== null &&
+              payload !== undefined &&
+              (payload instanceof Uint8Array ||
+                payload instanceof ArrayBuffer ||
+                ArrayBuffer.isView(payload))
+            ) {
+              relayHeaders['Content-Type'] = 'application/octet-stream';
+            }
             const cookieStr = cookieJar.cookieHeaderForUrl(this._targetUrl);
             if (cookieStr) relayHeaders['X-Olaz-Cookie'] = cookieStr;
 
@@ -3626,6 +3714,62 @@ function bootstrapSessionRuntime(globalScope) {
     }
   }
 
+  function openBrowserFilePicker(opts = {}) {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
+      return Promise.resolve([]);
+    }
+    return new Promise((resolve) => {
+      const inp = document.createElement('input');
+      inp.type = 'file';
+      if (opts && opts.multiple) inp.multiple = true;
+      if (opts && opts.accept) inp.accept = String(opts.accept);
+      inp.style.cssText =
+        'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none;';
+
+      let settled = false;
+      let focusTimer = null;
+      const finish = (files) => {
+        if (settled) return;
+        settled = true;
+        if (focusTimer) {
+          clearTimeout(focusTimer);
+          focusTimer = null;
+        }
+        try {
+          window.removeEventListener('focus', onWindowFocus, true);
+        } catch {}
+        try {
+          if (inp.parentNode) inp.parentNode.removeChild(inp);
+        } catch {}
+        resolve(Array.isArray(files) ? files : []);
+      };
+
+      const onWindowFocus = () => {
+        if (focusTimer) clearTimeout(focusTimer);
+        focusTimer = setTimeout(() => {
+          if (!settled) {
+            const cur = Array.from(inp.files || []);
+            finish(cur);
+          }
+        }, 400);
+      };
+
+      inp.addEventListener('change', () => {
+        finish(Array.from(inp.files || []));
+      });
+      inp.addEventListener('cancel', () => finish([]));
+      try {
+        window.addEventListener('focus', onWindowFocus, true);
+      } catch {}
+
+      const hostEl = document.body || document.documentElement;
+      if (hostEl && typeof hostEl.appendChild === 'function') {
+        hostEl.appendChild(inp);
+      }
+      inp.click();
+    });
+  }
+
   async function handleAsyncIpc(channel, args = []) {
     if (olazHost.asyncIpcHandlers.has(channel)) {
       return olazHost.asyncIpcHandlers.get(channel)(args);
@@ -3887,30 +4031,37 @@ function bootstrapSessionRuntime(globalScope) {
       }
       case 'show-open-dialog':
       case 'show-open-dialog-sync': {
-        return new Promise((resolve) => {
-          const inp = document.createElement('input');
-          inp.type = 'file';
-          const opts = args[0] && typeof args[0] === 'object' ? args[0] : {};
-          if (Array.isArray(opts.properties) && opts.properties.includes('multiSelections')) {
-            inp.multiple = true;
-          }
-          inp.onchange = async () => {
-            const files = Array.from(inp.files || []);
-            const filePaths = [];
-            for (const f of files) {
-              const dest = VFS_TEMP + '/upload_' + Date.now() + '_' + f.name;
-              const u8 = new Uint8Array(await f.arrayBuffer());
-              writeVfsFileSync(dest, u8);
-              filePaths.push(dest);
+        const opts = args[0] && typeof args[0] === 'object' ? args[0] : {};
+        const multiple =
+          Array.isArray(opts.properties) && opts.properties.includes('multiSelections');
+        let accept = '';
+        if (Array.isArray(opts.filters)) {
+          const exts = [];
+          for (const flt of opts.filters) {
+            if (flt && Array.isArray(flt.extensions)) {
+              for (const ext of flt.extensions) {
+                const clean = String(ext || '').trim().replace(/^\./, '');
+                if (clean && clean !== '*') exts.push('.' + clean);
+              }
             }
-            resolve(
-              channel.endsWith('-sync')
-                ? filePaths.length ? filePaths : undefined
-                : { canceled: filePaths.length === 0, filePaths }
-            );
-          };
-          inp.click();
-        });
+          }
+          if (exts.length > 0) accept = exts.join(',');
+        }
+        const files = await openBrowserFilePicker({ accept, multiple });
+        const filePaths = [];
+        for (let idx = 0; idx < files.length; idx++) {
+          const f = files[idx];
+          const safeName = (f.name || 'upload_' + idx).replace(/[\\/]/g, '_');
+          const dest = VFS_TEMP + '/upload_' + Date.now() + '_' + idx + '_' + safeName;
+          const u8 = new Uint8Array(await f.arrayBuffer());
+          writeVfsFileSync(dest, u8);
+          filePaths.push(dest);
+        }
+        return channel.endsWith('-sync')
+          ? filePaths.length
+            ? filePaths
+            : undefined
+          : { canceled: filePaths.length === 0, filePaths };
       }
       case 'show-save-dialog':
       case 'show-save-dialog-sync': {
@@ -4756,6 +4907,171 @@ function bootstrapSessionRuntime(globalScope) {
         writeVfsFileSync(out, core.decodeBase64Forgiving(dataUrl.split(',')[1]));
         return out;
       },
+      getPhotoWithPaths: async (_title, _defaultPath, options = {}) => {
+        const opts = options && typeof options === 'object' ? options : {};
+        const extList = Array.isArray(opts.extensions) ? opts.extensions : [];
+        const dotExts = extList
+          .map((e) => String(e || '').trim().replace(/^\./, '').toLowerCase())
+          .filter(Boolean)
+          .map((e) => '.' + e);
+        const accept =
+          dotExts.length > 0 ? dotExts.join(',') + ',image/*' : 'image/*';
+        const files = await openBrowserFilePicker({ accept, multiple: true });
+        const photoPaths = [];
+        const photoResults = [];
+        const maxSize = Number(opts.maxSizePhoto) || 0;
+        const checkErrFn =
+          typeof opts.checkPhotoFileErr === 'function' ? opts.checkPhotoFileErr : null;
+
+        for (let idx = 0; idx < files.length; idx++) {
+          const f = files[idx];
+          const rawName = (f && f.name) || 'photo_' + Date.now() + '.jpg';
+          const safeName = rawName.replace(/[\\/]/g, '_');
+          const dest = VFS_TEMP + '/upload_' + Date.now() + '_' + idx + '_' + safeName;
+          const u8 = new Uint8Array(await f.arrayBuffer());
+          writeVfsFileSync(dest, u8);
+          photoPaths.push(dest);
+
+          if (maxSize > 0 && u8.byteLength > maxSize) {
+            photoResults.push({
+              isSuccess: false,
+              data: {
+                errCode: 'MAX_SIZE',
+                message: 'File size exceeds maxSizePhoto',
+                name: rawName,
+                path: dest,
+                size: u8.byteLength,
+              },
+            });
+            continue;
+          }
+
+          let rejected = null;
+          if (checkErrFn) {
+            try {
+              const res = checkErrFn({
+                name: rawName,
+                path: dest,
+                size: u8.byteLength,
+                type: (f && f.type) || guessMimeFromExt(rawName),
+              });
+              if (res) rejected = res;
+            } catch {}
+          }
+          if (rejected) {
+            photoResults.push({
+              isSuccess: false,
+              data: {
+                errCode:
+                  typeof rejected === 'object' && rejected.errCode
+                    ? rejected.errCode
+                    : 'INVALID_PHOTO',
+                message:
+                  typeof rejected === 'object' && rejected.message
+                    ? rejected.message
+                    : String(rejected),
+                name: rawName,
+                path: dest,
+                size: u8.byteLength,
+              },
+            });
+            continue;
+          }
+
+          photoResults.push({
+            isSuccess: true,
+            data: {
+              content: u8,
+              name: rawName,
+              path: dest,
+              size: u8.byteLength,
+              type: (f && f.type) || guessMimeFromExt(rawName),
+            },
+          });
+        }
+
+        return { photoPaths, photoResults };
+      },
+      writeBlobToPath: async (destPath, blobOrBuf) => {
+        let u8 = null;
+        if (blobOrBuf && typeof blobOrBuf === 'object' && typeof blobOrBuf.arrayBuffer === 'function') {
+          u8 = new Uint8Array(await blobOrBuf.arrayBuffer());
+        } else {
+          u8 = core.decodeWireBytes(blobOrBuf) || core.toU8(blobOrBuf);
+        }
+        writeVfsFileSync(destPath, u8 || new Uint8Array(0));
+        return true;
+      },
+      getFileBlobURL: async (localPath, urlApi) => {
+        const clean = readVfsRawBytes(localPath);
+        const mime = guessMimeFromExt(localPath);
+        const api = urlApi && typeof urlApi.createObjectURL === 'function' ? urlApi : URL;
+        return api.createObjectURL(new Blob([clean], { type: mime }));
+      },
+      readChunksArrayObject: async (
+        _sessId,
+        fileObj,
+        chunkSize,
+        partOpt = {},
+        _secureOpts = null,
+        _isLastPart = false
+      ) => {
+        const rawPath = typeof fileObj === 'string' ? fileObj : fileObj && fileObj.path;
+        if (!rawPath) throw makeFsErr('ENOENT', '');
+        const clean = readVfsRawBytes(rawPath);
+        const cs = Math.max(1024, Number(chunkSize) || 256 * 1024);
+        const totalChunks = Math.max(1, Math.ceil(clean.byteLength / cs));
+        const startId = Math.max(1, Number(partOpt && partOpt.startChunkId) || 1);
+        const endId = Math.min(totalChunks, Number(partOpt && partOpt.endChunkId) || totalChunks);
+        const refHash = partOpt && partOpt.refHash ? partOpt.refHash : null;
+        const chunks = [];
+
+        for (let cid = startId; cid <= endId; cid++) {
+          const offset = (cid - 1) * cs;
+          const end = Math.min(clean.byteLength, offset + cs);
+          const slice = clean.subarray(offset, end);
+          const ab = slice.buffer.slice(slice.byteOffset, slice.byteOffset + slice.byteLength);
+          if (refHash && refHash.hash && typeof refHash.hash.append === 'function' && ab.byteLength > 0) {
+            try {
+              refHash.hash.append(ab);
+              refHash.size = (Number(refHash.size) || 0) + ab.byteLength;
+            } catch {}
+          }
+          chunks.push(ab);
+        }
+
+        return { chunks, noChunk: totalChunks };
+      },
+    });
+
+    window.$zpc = Object.assign(window.$zpc || {}, {
+      zprocess: {
+        getActiveResourcesInfo: () => [],
+      },
+      zfile: {
+        getChecksum: async (p) => window.$zFileManager.getMd5LargeFileObject(p),
+        compareChecksum: async (p, expected) => window.$zFileManager.testChecksum(p, expected),
+        readFileByChunksForUpload: async (sessId, fileObj, opts = {}) => {
+          const part = (opts && opts.part) || {};
+          const hash = (opts && opts.hash) || {};
+          return window.$zFileManager.readChunksArrayObject(
+            sessId,
+            fileObj,
+            part.chunkSize,
+            {
+              startChunkId: part.startChunkId,
+              endChunkId: part.endChunkId,
+              refHash: {
+                hash: hash.ref,
+                last: hash.last,
+                size: hash.size,
+              },
+            },
+            opts ? opts.secure : undefined,
+            Boolean(part.isLastPart)
+          );
+        },
+      },
     });
 
     const unsupportedFeature = (featureName) => () =>
@@ -4851,13 +5167,115 @@ function bootstrapSessionRuntime(globalScope) {
       stop: () => Promise.resolve(),
     });
 
+    async function resizeImageWithBrowserCanvas(inputBytes, reqWidth, reqHeight, quality, format) {
+      const clean = core.toU8(inputBytes);
+      if (!clean || clean.byteLength === 0) {
+        throw new Error('libvips resizeImage: empty input');
+      }
+      const blob = new Blob([clean]);
+      let source = null;
+      let sw = 1;
+      let sh = 1;
+      let cleanup = () => {};
+
+      if (typeof globalScope.createImageBitmap === 'function') {
+        const bmp = await globalScope.createImageBitmap(blob);
+        source = bmp;
+        sw = bmp.width || 1;
+        sh = bmp.height || 1;
+        cleanup = () => {
+          if (typeof bmp.close === 'function') {
+            try {
+              bmp.close();
+            } catch {}
+          }
+        };
+      } else if (typeof window.Image === 'function') {
+        const objUrl = URL.createObjectURL(blob);
+        const img = await new Promise((resolve, reject) => {
+          const el = new window.Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('Image decode failed'));
+          el.src = objUrl;
+        });
+        source = img;
+        sw = img.naturalWidth || img.width || 1;
+        sh = img.naturalHeight || img.height || 1;
+        cleanup = () => {
+          try {
+            URL.revokeObjectURL(objUrl);
+          } catch {}
+        };
+      } else {
+        throw new Error('Image decoder unavailable');
+      }
+
+      try {
+        const rw = Number(reqWidth) || 0;
+        const rh = Number(reqHeight) || 0;
+        let dw = sw;
+        let dh = sh;
+        if (rw > 0 || rh > 0) {
+          const ratioW = rw > 0 ? rw / sw : Infinity;
+          const ratioH = rh > 0 ? rh / sh : Infinity;
+          const scale = Math.min(1, ratioW, ratioH);
+          dw = Math.max(1, Math.round(sw * scale));
+          dh = Math.max(1, Math.round(sh * scale));
+        }
+
+        const fmtLower = String(format || 'jpeg').toLowerCase();
+        const mime = fmtLower.includes('png')
+          ? 'image/png'
+          : fmtLower.includes('webp')
+            ? 'image/webp'
+            : 'image/jpeg';
+        const qNum = Number(quality);
+        const qNorm =
+          Number.isFinite(qNum) && qNum > 0
+            ? Math.max(0.1, Math.min(1, qNum > 1 ? qNum / 100 : qNum))
+            : 0.85;
+
+        if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+          const canvas = document.createElement('canvas');
+          canvas.width = dw;
+          canvas.height = dh;
+          const ctx = canvas.getContext && canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(source, 0, 0, dw, dh);
+            if (typeof canvas.toBlob === 'function') {
+              const outBlob = await new Promise((resolve, reject) => {
+                canvas.toBlob(
+                  (b) => (b ? resolve(b) : reject(new Error('canvas.toBlob returned null'))),
+                  mime,
+                  qNorm
+                );
+              });
+              return new Uint8Array(await outBlob.arrayBuffer());
+            }
+          }
+        }
+        if (typeof globalScope.OffscreenCanvas === 'function') {
+          const off = new globalScope.OffscreenCanvas(dw, dh);
+          const ctx = off.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(source, 0, 0, dw, dh);
+            const outBlob = await off.convertToBlob({ type: mime, quality: qNorm });
+            return new Uint8Array(await outBlob.arrayBuffer());
+          }
+        }
+        throw new Error('Canvas image encoder unavailable');
+      } finally {
+        cleanup();
+      }
+    }
+
     const genThumbFn = (p) => generateVideoThumbnailBrowser(p, 480, 480);
     genThumbFn.writeSavePathFilePhoto = (...a) =>
       handleAsyncIpc('gen-thumb_write-savepath-file-photo', a);
     window.$zFeatures = Object.assign(window.$zFeatures || {}, {
       genThumb: genThumbFn,
       libvips: {
-        resizeImage: unsupportedFeature('libvips'),
+        resizeImage: resizeImageWithBrowserCanvas,
       },
       libjxl: {
         decodeToJpeg: unsupportedFeature('libjxl'),

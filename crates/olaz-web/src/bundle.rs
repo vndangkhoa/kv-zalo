@@ -323,6 +323,10 @@ fn build_in_memory_bridge_spec_script() -> String {
         "$zconfig.setStartInTray",
         "$zconfig.migrateLegacyAutoLaunch",
         "$zFileManager.generateVideoThumbnail",
+        "$zFileManager.getPhotoWithPaths",
+        "$zFileManager.writeBlobToPath",
+        "$zFileManager.getFileBlobURL",
+        "$zFileManager.readChunksArrayObject",
     ] {
         members.insert(path.to_string(), "async");
     }
