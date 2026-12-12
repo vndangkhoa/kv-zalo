@@ -2691,6 +2691,26 @@ fn crypto_subtle_polyfill_rsa_zdb4_binnet_and_sqlite_backup_parity() {
         assert.equal(parsedBin.data.quoteStatus, 1);
         assert.equal(parsedBin.data.data, 'hello from binnet');
 
+        // 5. Verify `__olazPatchUiExport` injects `defaultProps.focusId = []` for legacy bubble components
+        for (let i = 0; i < 40 && typeof win.__olazPatchUiExport !== 'function'; i++) {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+        assert.equal(typeof win.__olazPatchUiExport, 'function');
+
+        function LegacyBa() {}
+        LegacyBa.propTypes = { focusId: () => null, message: () => null };
+        LegacyBa.defaultProps = { keepMe: 1 };
+        assert.equal(win.__olazPatchUiExport(LegacyBa), true);
+        assert.ok(Array.isArray(LegacyBa.defaultProps.focusId));
+        assert.equal(LegacyBa.defaultProps.focusId.length, 0);
+        assert.equal(LegacyBa.defaultProps.keepMe, 1);
+        assert.equal(win.__olazPatchUiExport(LegacyBa), false);
+
+        function Other() {}
+        Other.propTypes = { message: () => null };
+        assert.equal(win.__olazPatchUiExport(Other), false);
+        assert.equal(Other.defaultProps, undefined);
+
         process.stdout.write(JSON.stringify({ ok: true }), () => process.exit(0));
       })().catch((err) => {
         console.error(err);

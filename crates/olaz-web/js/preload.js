@@ -8092,6 +8092,23 @@ function bootstrapSessionRuntime(globalScope) {
       return undefined;
     };
 
+    const patchLegacyMessagePropDefaults = (ex) => {
+      if (typeof ex !== 'function') return false;
+      const pt = safeOwnVal(ex, 'propTypes');
+      if (!pt || typeof pt !== 'object' || !Object.prototype.hasOwnProperty.call(pt, 'focusId')) {
+        return false;
+      }
+      const cur = safeOwnVal(ex, 'defaultProps');
+      if (cur && typeof cur === 'object' && Array.isArray(cur.focusId)) return false;
+      try {
+        ex.defaultProps = Object.assign({}, cur && typeof cur === 'object' ? cur : {}, { focusId: [] });
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    window.__olazPatchUiExport = patchLegacyMessagePropDefaults;
+
     const eachExport = (req, visit) => {
       if (!req || !req.c) return;
       for (const [id, mod] of Object.entries(req.c)) {
@@ -8246,6 +8263,7 @@ function bootstrapSessionRuntime(globalScope) {
 
     const hookDiRegistries = (req) => {
       eachExport(req, (ex) => {
+        patchLegacyMessagePropDefaults(ex);
         if (typeof ex === 'function' && safeMethodVal(ex, 'getDerivedStateFromError')) {
           const proto = safeOwnVal(ex, 'prototype');
           const origCatch = proto ? safeMethodVal(proto, 'componentDidCatch') : null;
@@ -8255,7 +8273,13 @@ function bootstrapSessionRuntime(globalScope) {
                 try {
                   console.error(
                     '[olaz-ui-boundary]',
-                    err && (err.stack || err.message || String(err)),
+                    err
+                      ? String((err && err.name) || 'Error') +
+                          ': ' +
+                          String((err && err.message) || err) +
+                          '\n' +
+                          String((err && err.stack) || '')
+                      : '',
                     info && info.componentStack ? String(info.componentStack).slice(0, 400) : ''
                   );
                 } catch {}
