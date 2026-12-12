@@ -897,6 +897,39 @@ function bootstrapSessionRuntime(globalScope) {
     return null;
   }
 
+  function isConnectivityProbeUrl(rawUrl) {
+    if (!rawUrl) return false;
+    let s =
+      typeof rawUrl === 'string'
+        ? rawUrl
+        : rawUrl && typeof rawUrl.url === 'string'
+          ? rawUrl.url
+          : String(rawUrl);
+    if (s.startsWith('//')) s = 'https:' + s;
+    try {
+      const base = globalScope.location ? globalScope.location.href : 'http://localhost/';
+      const u = new URL(s, base);
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+      const host = String(u.hostname || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\.$/, '');
+      const p = u.pathname || '/';
+      if (
+        (host === 'www.google.com' ||
+          host === 'google.com' ||
+          host === 'www.apple.com' ||
+          host === 'captive.apple.com' ||
+          host === 'clients3.google.com' ||
+          host === 'connectivitycheck.gstatic.com') &&
+        (p === '/' || p === '' || p === '/generate_204' || p === '/hotspot-detect.html')
+      ) {
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
   const olazHost = (globalScope.__olazHost = {
     core,
     IS_WINDOW,
@@ -1043,14 +1076,22 @@ function bootstrapSessionRuntime(globalScope) {
       for (const [rawName, rawVal] of body.entries()) {
         const fieldName = escDisp(rawName);
         if (rawVal && typeof rawVal === 'object' && typeof rawVal.arrayBuffer === 'function') {
-          const filename = escDisp(
-            typeof rawVal.name === 'string' && rawVal.name ? rawVal.name : 'blob'
-          );
+          const rawFilename = typeof rawVal.name === 'string' ? rawVal.name.trim() : '';
           const mime = (
             typeof rawVal.type === 'string' && rawVal.type
               ? rawVal.type
               : 'application/octet-stream'
           ).replace(/[\r\n]+/g, ' ');
+          const mimeExt = mime.startsWith('image/')
+            ? mime.slice('image/'.length).split('+')[0].replace(/[^a-z0-9]/gi, '')
+            : '';
+          const filename = escDisp(
+            rawFilename && rawFilename !== 'undefined' && rawFilename !== 'null'
+              ? rawFilename
+              : mimeExt
+                ? 'upload.' + mimeExt
+                : 'blob'
+          );
           parts.push(
             enc.encode(
               '--' +
@@ -1170,6 +1211,12 @@ function bootstrapSessionRuntime(globalScope) {
             },
           });
         }
+      }
+      const fetchMethod = String(
+        (init && init.method) || (input && input.method) || 'GET'
+      ).toUpperCase();
+      if (fetchMethod === 'GET' && isConnectivityProbeUrl(reqUrlStr)) {
+        return NativeFetch('/__olaz/health', init);
       }
       const targetUrl = parseZaloTargetUrl(reqUrlStr);
       if (!targetUrl) {
@@ -1481,12 +1528,16 @@ function bootstrapSessionRuntime(globalScope) {
       }
 
       open(method, url, async = true, user, password) {
-        const rewritten = typeof url === 'string' ? rewriteLocalZfileUrl(url) : url;
-        const target = parseZaloTargetUrl(rewritten);
+        let rewritten = typeof url === 'string' ? rewriteLocalZfileUrl(url) : url;
         this._method = String(method || 'GET').toUpperCase();
         this._async = async !== false;
         this._reqHeaders = {};
         this._aborted = false;
+
+        if (this._method === 'GET' && isConnectivityProbeUrl(rewritten)) {
+          rewritten = '/__olaz/health';
+        }
+        const target = parseZaloTargetUrl(rewritten);
 
         if (!target || !this._async) {
           this._isRelay = false;
@@ -1626,6 +1677,14 @@ function bootstrapSessionRuntime(globalScope) {
               10
             );
             this._status = Number.isFinite(upStatus) ? upStatus : resp.status;
+            if (this._status >= 400 && typeof console !== 'undefined' && typeof console.warn === 'function') {
+              try {
+                const parsed = new URL(this._targetUrl);
+                console.warn('[olaz-xhr] relay HTTP', this._status, this._method, parsed.host + parsed.pathname);
+              } catch {
+                console.warn('[olaz-xhr] relay HTTP', this._status, this._method);
+              }
+            }
             this._statusText = resp.statusText || '';
             this._respHeadersMap =
               decodeHeaderJsonB64OrPlain(resp.headers.get('x-olaz-upstream-headers')) || {};
@@ -1648,9 +1707,22 @@ function bootstrapSessionRuntime(globalScope) {
             this._dispatch('readystatechange');
             this._dispatch('load');
             this._dispatch('loadend');
-          } catch {
+          } catch (err) {
             if (timeoutId) clearTimeout(timeoutId);
             if (this._aborted) return;
+            if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+              try {
+                const parsed = new URL(this._targetUrl);
+                console.warn(
+                  '[olaz-xhr] relay error',
+                  this._method,
+                  parsed.host + parsed.pathname,
+                  err && err.name ? err.name : 'Error'
+                );
+              } catch {
+                console.warn('[olaz-xhr] relay error', this._method, err && err.name ? err.name : 'Error');
+              }
+            }
             this._readyState = 4;
             this._status = 0;
             this._dispatch('readystatechange');
@@ -4191,6 +4263,8 @@ function bootstrapSessionRuntime(globalScope) {
       case 'zwalker-stat-unmarked-files':
       case 'zwalker-delete-empty-folders':
         return { totalSize: 0, fileCount: 0, files: [], deletedCount: 0 };
+      case 'CHECK_NETWORK_TIMEOUT_ERR':
+        return false;
       default:
         return handleSyncIpc(channel, args);
     }
@@ -4867,7 +4941,7 @@ function bootstrapSessionRuntime(globalScope) {
       },
       getMd5LargeFileObject: async (p) => {
         const u8 = fsSync.readFileSync(p);
-        return { checksum: core.bytesToHex(core.hashBytes('md5', u8)), size: u8.byteLength };
+        return core.bytesToHex(core.hashBytes('md5', u8));
       },
       zfileGetChecksum: async (p) => core.bytesToHex(core.hashBytes('md5', fsSync.readFileSync(p))),
       testChecksum: async (p, expected) => {
@@ -4933,14 +5007,45 @@ function bootstrapSessionRuntime(globalScope) {
           photoPaths.push(dest);
 
           if (maxSize > 0 && u8.byteLength > maxSize) {
+            let rejectedLarge = null;
+            if (checkErrFn) {
+              try {
+                const res = checkErrFn({
+                  name: rawName,
+                  path: dest,
+                  size: u8.byteLength,
+                  type: (f && f.type) || guessMimeFromExt(rawName),
+                });
+                if (res) rejectedLarge = res;
+              } catch {}
+            }
+            if (rejectedLarge) {
+              photoResults.push({
+                isSuccess: false,
+                data: {
+                  errCode:
+                    typeof rejectedLarge === 'object' && rejectedLarge.errCode
+                      ? rejectedLarge.errCode
+                      : 'INVALID_PHOTO',
+                  message:
+                    typeof rejectedLarge === 'object' && rejectedLarge.message
+                      ? rejectedLarge.message
+                      : String(rejectedLarge),
+                  name: rawName,
+                  path: dest,
+                  size: u8.byteLength,
+                },
+              });
+              continue;
+            }
             photoResults.push({
-              isSuccess: false,
+              isSuccess: true,
               data: {
-                errCode: 'MAX_SIZE',
-                message: 'File size exceeds maxSizePhoto',
                 name: rawName,
                 path: dest,
                 size: u8.byteLength,
+                type: (f && f.type) || guessMimeFromExt(rawName),
+                needReadBlob: true,
               },
             });
             continue;
@@ -4983,9 +5088,10 @@ function bootstrapSessionRuntime(globalScope) {
             data: {
               content: u8,
               name: rawName,
-              path: dest,
+              path: '',
               size: u8.byteLength,
               type: (f && f.type) || guessMimeFromExt(rawName),
+              needReadBlob: false,
             },
           });
         }
@@ -5049,7 +5155,7 @@ function bootstrapSessionRuntime(globalScope) {
         getActiveResourcesInfo: () => [],
       },
       zfile: {
-        getChecksum: async (p) => window.$zFileManager.getMd5LargeFileObject(p),
+        getChecksum: async (p) => window.$zFileManager.zfileGetChecksum(p),
         compareChecksum: async (p, expected) => window.$zFileManager.testChecksum(p, expected),
         readFileByChunksForUpload: async (sessId, fileObj, opts = {}) => {
           const part = (opts && opts.part) || {};
@@ -5304,6 +5410,10 @@ function bootstrapSessionRuntime(globalScope) {
       send: () => undefined,
       receive: () => undefined,
       remove: () => undefined,
+    });
+
+    window.$zapp = Object.assign(window.$zapp || {}, {
+      checkNetworkTimeout: async (...a) => handleAsyncIpc('CHECK_NETWORK_TIMEOUT_ERR', a),
     });
 
     // `$zsqlite` & `MetriczGlobal` parity with `local-modules.js`
@@ -6501,39 +6611,56 @@ function bootstrapSessionRuntime(globalScope) {
   }
 
   function ensureMobileBackButton() {
-    if (typeof document.querySelector !== 'function') return null;
-    const headerEl = document.querySelector(
-      '#header, #chatViewContainer > header, #messageViewContainer header, article#chatView header, .contact-tab-v2 main header, .card-list-wrapper header, .contact-pages header'
+    if (typeof document.querySelectorAll !== 'function') return null;
+    const headers = document.querySelectorAll(
+      '#header, #chatViewContainer > header, #messageViewContainer header, article#chatView header, .contact-tab-v2 main header, .card-list-wrapper header, .contact-pages header, .head__page__contact__tab'
     );
-    if (!headerEl || typeof headerEl.querySelector !== 'function') return null;
-    const existing = headerEl.querySelector('.kvzalo-mobile-back-btn');
-    if (existing) return existing;
+    let firstBtn = null;
+    for (let i = 0; i < headers.length; i++) {
+      const headerEl = headers[i];
+      if (!headerEl || typeof headerEl.querySelector !== 'function') continue;
+      const existing = headerEl.querySelector('.kvzalo-mobile-back-btn');
+      if (existing) {
+        if (!firstBtn) firstBtn = existing;
+        continue;
+      }
 
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'kvzalo-mobile-back-btn';
-    btn.setAttribute('aria-label', 'Back to conversations');
-    btn.innerHTML =
-      '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' +
-      '<path d="M15 18l-6-6 6-6"/>' +
-      '</svg>' +
-      '<span>Chats</span>';
-    btn.addEventListener('click', (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      setMobilePane('list', { pushHistory: false });
-      try {
-        if (window.history && window.history.state && window.history.state.__kvzaloMobilePane === 'chat') {
-          window.history.back();
-        }
-      } catch {}
-    });
-    if (typeof headerEl.insertBefore === 'function') {
-      headerEl.insertBefore(btn, headerEl.firstChild);
-    } else if (typeof headerEl.appendChild === 'function') {
-      headerEl.appendChild(btn);
+      const isContactHead = Boolean(
+        (typeof headerEl.matches === 'function' &&
+          headerEl.matches('.head__page__contact__tab, .contact-pages header')) ||
+          (typeof headerEl.closest === 'function' && headerEl.closest('.contact-pages, .friend-center-main'))
+      );
+      const label = isContactHead ? 'Back' : 'Chats';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'kvzalo-mobile-back-btn';
+      btn.setAttribute('aria-label', isContactHead ? 'Back to contacts' : 'Back to conversations');
+      btn.innerHTML =
+        '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M15 18l-6-6 6-6"/>' +
+        '</svg>' +
+        '<span>' +
+        label +
+        '</span>';
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        setMobilePane('list', { pushHistory: false });
+        try {
+          if (window.history && window.history.state && window.history.state.__kvzaloMobilePane === 'chat') {
+            window.history.back();
+          }
+        } catch {}
+      });
+      if (typeof headerEl.insertBefore === 'function') {
+        headerEl.insertBefore(btn, headerEl.firstChild);
+      } else if (typeof headerEl.appendChild === 'function') {
+        headerEl.appendChild(btn);
+      }
+      if (!firstBtn) firstBtn = btn;
     }
-    return btn;
+    return firstBtn;
   }
 
   function isChatInfoOpen() {
@@ -6675,15 +6802,31 @@ function bootstrapSessionRuntime(globalScope) {
         if (!mobileViewportMql || !mobileViewportMql.matches) return;
         const t = ev && ev.target;
         if (!t || typeof t.closest !== 'function') return;
+        if (t.closest('.conv-back-btn')) {
+          setMobilePane('list', { pushHistory: false });
+          return;
+        }
+        if (t.closest('#main-tab')) {
+          if (t.closest('[data-id*="Cloud"], [title*="Cloud"], .fa-icon-cloud, .icon-cloud')) {
+            setMobilePane('chat', { pushHistory: true });
+            schedFrame(() => {
+              ensureMobileBackButton();
+              ensureChatInfoCloseButton();
+            });
+          } else if (t.closest('.leftbar-tab')) {
+            setMobilePane('list', { pushHistory: false });
+          }
+          return;
+        }
         if (
           t.closest(
-            '.kvzalo-mobile-back-btn, .conv-action__menu, .conv-action__popup, .zmenu-body, .popover-v2, .popover-v3, #main-tab, #contact-search'
+            '.kvzalo-mobile-back-btn, .conv-action__menu, .conv-action__popup, .zmenu-body, .popover-v2, .popover-v3, #contact-search'
           )
         ) {
           return;
         }
         const convRow = t.closest(
-          '.conv-item, .msg-item, #conversationListId .item, #conversationListId [data-id], #searchResultList .item, [data-id^="div_ReceivedMsg"], [data-id^="div_SentMsg"], .contact-tab-v2 .menu-contact .item, .contact-tab-v2 .menu-contact [role="menuitem"], .contact-list-item, .friend-item, .group-item, .cloud-tool-sidebar .item, .zcloud-item'
+          '.conv-item, .msg-item, #conversationListId .item, #conversationListId [data-id], #searchResultList .item, [data-id^="div_ReceivedMsg"], [data-id^="div_SentMsg"], .menu-contact .menu-item, .contact-tab-v2 .menu-item, .contact-tab-v2 .menu-contact .item, .contact-tab-v2 .menu-contact [role="menuitem"], [data-id^="div_Contact_"], .contact-list-item, .friend-item, .group-item, .cloud-tool-sidebar .item, .zcloud-item'
         );
         if (convRow) {
           setMobilePane('chat', { pushHistory: true });

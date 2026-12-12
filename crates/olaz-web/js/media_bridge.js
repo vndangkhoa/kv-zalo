@@ -2280,10 +2280,7 @@ function bootstrapMediaPreviewRuntime(globalScope) {
         const entry = await readVfsEntryWithIdbFallback(p);
         if (!entry || entry.isDir) throw makeFsError('ENOENT', normPath(p));
         const clean = core.denoiseBuffer(entry.data || new Uint8Array(0));
-        return {
-          checksum: core.bytesToHex(core.hashBytes('md5', clean)),
-          size: clean.byteLength,
-        };
+        return core.bytesToHex(core.hashBytes('md5', clean));
       },
       zfileGetChecksum: async (p) => {
         const entry = await readVfsEntryWithIdbFallback(p);

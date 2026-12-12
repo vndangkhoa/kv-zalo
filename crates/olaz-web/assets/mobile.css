@@ -1052,10 +1052,16 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   #sidebarNav > .flx-cell,
   .conv-list-compact,
   .conv-list-semi-compact,
+  #ContactTabV2,
   .contact-tab-v2,
+  .menu-contact,
   .contact-tab-v2 > .menu-contact,
   .cloud-tool-sidebar,
   #container > main,
+  #container > .contact-pages,
+  #container > .page-container,
+  .contact-pages,
+  .friend-center-main,
   #chatViewContainer,
   #messageViewContainer,
   #messageView,
@@ -1100,11 +1106,23 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   html:not([data-kvzalo-mobile-pane="chat"]) #sidebarNav > .flx-cell,
   html:not([data-kvzalo-mobile-pane="chat"]) #conversationListId,
   html:not([data-kvzalo-mobile-pane="chat"]) .conv-list,
+  html:not([data-kvzalo-mobile-pane="chat"]) #ContactTabV2,
+  html:not([data-kvzalo-mobile-pane="chat"]) .contact-tab-v2,
+  html:not([data-kvzalo-mobile-pane="chat"]) .menu-contact,
   html:not([data-kvzalo-mobile-pane="chat"]) .contact-tab-v2 > .menu-contact,
   html:not([data-kvzalo-mobile-pane="chat"]) .cloud-tool-sidebar {
     width: 100% !important;
     max-width: 100% !important;
     min-width: 0 !important;
+  }
+
+  html:not([data-kvzalo-mobile-pane="chat"]) .menu-contact .menu-item,
+  html:not([data-kvzalo-mobile-pane="chat"]) .contact-tab-v2 .menu-item {
+    width: calc(100% - 16px) !important;
+    max-width: calc(100% - 16px) !important;
+    margin: 2px 8px !important;
+    border-radius: 12px !important;
+    box-sizing: border-box !important;
   }
 
   html:not([data-kvzalo-mobile-pane="chat"]) #sidebarNav > .flx-cell {
@@ -1123,6 +1141,7 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
     margin-bottom: calc(var(--kvz-dock-h) + var(--kvz-dock-inset-y) + 22px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
+  html:not([data-kvzalo-mobile-pane="chat"]) .menu-contact,
   html:not([data-kvzalo-mobile-pane="chat"]) .contact-tab-v2 > .menu-contact,
   html:not([data-kvzalo-mobile-pane="chat"]) .cloud-tool-sidebar {
     padding-bottom: calc(var(--kvz-dock-h) + var(--kvz-dock-inset-y) + 20px + env(safe-area-inset-bottom, 0px)) !important;
@@ -1302,6 +1321,10 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
 
   /* Hide detail pane while browsing list pane */
   html:not([data-kvzalo-mobile-pane="chat"]) #container > main,
+  html:not([data-kvzalo-mobile-pane="chat"]) #container > .contact-pages,
+  html:not([data-kvzalo-mobile-pane="chat"]) #container > .page-container,
+  html:not([data-kvzalo-mobile-pane="chat"]) .contact-pages,
+  html:not([data-kvzalo-mobile-pane="chat"]) .friend-center-main,
   html:not([data-kvzalo-mobile-pane="chat"]) #chatView,
   html:not([data-kvzalo-mobile-pane="chat"]) #chatViewContainer,
   html:not([data-kvzalo-mobile-pane="chat"]) #chatOnboard {
@@ -1315,17 +1338,26 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
     display: none !important;
   }
 
-  html[data-kvzalo-mobile-pane="chat"] #container > main,
-  html[data-kvzalo-mobile-pane="chat"] #chatView,
-  html[data-kvzalo-mobile-pane="chat"] #chatViewContainer,
-  html[data-kvzalo-mobile-pane="chat"] article#chatView {
+  html[data-kvzalo-mobile-pane="chat"] #container > main:not([hidden]):not(.hidden):not([style*="display: none"]):not([style*="display:none"]),
+  html[data-kvzalo-mobile-pane="chat"] #container > .contact-pages:not([hidden]):not(.hidden):not([style*="display: none"]):not([style*="display:none"]),
+  html[data-kvzalo-mobile-pane="chat"] #container > .page-container:not([hidden]):not(.hidden):not([style*="display: none"]):not([style*="display:none"]),
+  html[data-kvzalo-mobile-pane="chat"] .contact-pages:not([hidden]):not(.hidden):not([style*="display: none"]):not([style*="display:none"]),
+  html[data-kvzalo-mobile-pane="chat"] .friend-center-main:not([hidden]):not(.hidden):not([style*="display: none"]):not([style*="display:none"]),
+  html[data-kvzalo-mobile-pane="chat"] #chatView:not([hidden]):not(.hidden),
+  html[data-kvzalo-mobile-pane="chat"] #chatViewContainer:not([hidden]):not(.hidden),
+  html[data-kvzalo-mobile-pane="chat"] article#chatView:not([hidden]):not(.hidden) {
     display: flex !important;
     flex-direction: column !important;
     width: 100% !important;
     max-width: 100dvw !important;
+    min-width: 0 !important;
     height: var(--kvzalo-vv-height, 100dvh) !important;
     flex: 1 1 100% !important;
     overflow: hidden !important;
+  }
+
+  html[data-kvzalo-mobile-pane="chat"] #container:has(> .contact-pages:not([hidden]):not(.hidden):not([style*="display: none"]):not([style*="display:none"])) > main:not(.friend-center-main) {
+    display: none !important;
   }
 
   html[data-kvzalo-mobile-pane="chat"] #messageViewContainer,
@@ -1339,9 +1371,23 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
 
   .kvzalo-mobile-back-btn {
     display: inline-flex;
+    min-inline-size: 36px;
+    min-block-size: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0 6px 0 2px;
+    margin-right: 2px;
+    font-size: 14px;
+    gap: 2px;
   }
 
-  #header:has(.kvzalo-mobile-back-btn) .conv-back-btn {
+  .kvzalo-mobile-back-btn svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  #header:has(.kvzalo-mobile-back-btn) .conv-back-btn,
+  .head__page__contact__tab:has(.kvzalo-mobile-back-btn) .conv-back-btn {
     display: none !important;
   }
 
@@ -1375,17 +1421,22 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
     border-radius: var(--kvz-radius-pill) !important;
   }
 
-  /* Sticky Liquid Glass Chat Header */
+  /* Sticky Liquid Glass Chat & Contacts Detail Header */
   #header,
   .contact-tab-v2 main header,
-  .card-list-wrapper header {
+  .card-list-wrapper header,
+  .contact-pages header,
+  .head__page__contact__tab {
     display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
     align-items: center !important;
     min-height: calc(56px + env(safe-area-inset-top, 0px)) !important;
     height: auto !important;
     padding: max(6px, env(safe-area-inset-top, 0px)) 10px 6px 6px !important;
     gap: 4px;
     width: 100% !important;
+    flex-shrink: 0 !important;
     box-sizing: border-box !important;
     background: var(--kvz-glass-bg) !important;
     border-bottom: 1px solid var(--kvz-glass-border) !important;
@@ -1394,11 +1445,69 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
     z-index: 20;
   }
 
+  #header .header-avatar {
+    flex-shrink: 0 !important;
+    margin-right: 4px !important;
+  }
+
+  #header .header-info {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+    margin-right: 4px !important;
+  }
+
+  #header #headerBtns {
+    flex-shrink: 0 !important;
+    gap: 2px !important;
+    margin-left: auto !important;
+  }
+
   #header .header-title,
   #header .main-title-container,
-  #header .threadChat__title {
+  #header .threadChat__title,
+  .head__page__contact__tab > span,
+  .head__page__contact__tab .flx-1,
+  .head__page__contact__tab .truncate {
     min-width: 0 !important;
     max-width: 100% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+
+  .contact-pages > div:not(.head__page__contact__tab),
+  .contact-pages .card-list-wrapper,
+  .contact-pages .friend-center-main__content,
+  .contact-pages .ReactVirtualized__Grid,
+  .contact-pages .ReactVirtualized__Grid__innerScrollContainer {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+
+  .contact-pages > div:not(.head__page__contact__tab) {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .contact-pages .friend-info,
+  .contact-pages .item-content-container,
+  .contact-pages .friend-item,
+  .contact-pages .group-item {
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+
+  .contact-pages .friend-info .truncate,
+  .contact-pages .friend-item .truncate,
+  .contact-pages .group-item .truncate,
+  .contact-pages .friend-info > span,
+  .contact-pages .friend-item__name {
+    min-width: 0 !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
@@ -2040,7 +2149,16 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
     flex-shrink: 0 !important;
   }
 
-  #container > main {
+  #ContactTabV2,
+  .contact-tab-v2 {
+    flex-shrink: 0 !important;
+    min-width: 0 !important;
+  }
+
+  #container > main,
+  #container > .contact-pages,
+  #container > .page-container,
+  .friend-center-main {
     flex: 1 1 0% !important;
     min-width: 0 !important;
   }

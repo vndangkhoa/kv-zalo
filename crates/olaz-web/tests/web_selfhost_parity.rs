@@ -2979,3 +2979,431 @@ async fn photo_upload_multipart_relay_cache_policy_and_bridge_spec_parity() {
     server.shutdown().await;
 }
 
+#[tokio::test]
+async fn v0311_photo_upload_connectivity_probe_and_contacts_layout_test() {
+    use std::process::Stdio;
+
+    let repo_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+
+    // 1. Verify `mobile.css` & `preload.js` contain the Contacts / header / connectivity probe rules
+    let css = std::fs::read_to_string(repo_dir.join("assets/mobile.css")).unwrap();
+    for expected in [
+        "#ContactTabV2",
+        ".contact-pages",
+        ".friend-center-main",
+        ".menu-contact .menu-item",
+        ".head__page__contact__tab",
+        "#header .header-info",
+        "#header #headerBtns",
+    ] {
+        assert!(css.contains(expected), "mobile.css missing `{expected}`");
+    }
+    let preload_src = std::fs::read_to_string(repo_dir.join("js/preload.js")).unwrap();
+    assert!(preload_src.contains("isConnectivityProbeUrl"));
+    assert!(preload_src.contains("CHECK_NETWORK_TIMEOUT_ERR"));
+
+    // 2. Start live `olaz-web` test server so `/__olaz/health` answers `200 OK`
+    let mut mem = std::collections::BTreeMap::new();
+    mem.insert(
+        "index.html".to_string(),
+        b"<!doctype html><html><head></head><body>ok</body></html>".to_vec(),
+    );
+    let bundle = BundleProvider::from_memory(mem);
+    let server = start_web_server(WebServerConfig {
+        listen_addr: SocketAddr::from((Ipv4Addr::LOCALHOST, 0)),
+        bundle,
+        token: None,
+        allowlist: AllowlistConfig::default(),
+    })
+    .await
+    .unwrap();
+    let base_url = format!("http://{}", server.local_addr());
+
+    let payload = json!({
+        "baseUrl": base_url,
+        "cryptoJs": repo_dir.join("js/crypto_sync.js").to_string_lossy(),
+        "preloadJs": repo_dir.join("js/preload.js").to_string_lossy(),
+        "mediaBridgeJs": repo_dir.join("js/media_bridge.js").to_string_lossy(),
+    });
+
+    let node_script = r#"
+      const fs = require('fs');
+      const vm = require('vm');
+      const nodeCrypto = require('crypto');
+
+      function readStdin() {
+        return new Promise((resolve) => {
+          let d = '';
+          process.stdin.setEncoding('utf8');
+          process.stdin.on('data', (c) => (d += c));
+          process.stdin.on('end', () => resolve(JSON.parse(d)));
+        });
+      }
+
+      class FakeFormData {
+        constructor() { this._entries = []; }
+        append(k, v) { this._entries.push([String(k), v]); }
+        entries() { return this._entries[Symbol.iterator](); }
+      }
+      Object.defineProperty(FakeFormData.prototype, Symbol.toStringTag, { value: 'FormData' });
+
+      (async () => {
+        const cfg = await readStdin();
+        const nativeCalls = [];
+        const nativeXhrUrls = [];
+
+        class FakeNativeXHR {
+          constructor() {
+            this.readyState = 0;
+            this.status = 0;
+            this.statusText = '';
+            this.responseText = '';
+            this.response = null;
+            this._listeners = new Map();
+          }
+          addEventListener(t, fn) {
+            if (!this._listeners.has(t)) this._listeners.set(t, []);
+            this._listeners.get(t).push(fn);
+          }
+          removeEventListener() {}
+          setRequestHeader() {}
+          getResponseHeader() { return null; }
+          getAllResponseHeaders() { return ''; }
+          open(m, u) {
+            this._m = m;
+            this._u = u;
+            nativeXhrUrls.push(String(u));
+            this.readyState = 1;
+          }
+          send() {
+            (async () => {
+              const target = this._u.startsWith('/') ? cfg.baseUrl + this._u : this._u;
+              const resp = await globalThis.fetch(target);
+              this.status = resp.status;
+              this.statusText = resp.statusText;
+              this.responseText = await resp.text();
+              this.response = this.responseText;
+              this.readyState = 4;
+              for (const fn of this._listeners.get('readystatechange') || []) fn({ type: 'readystatechange' });
+              for (const fn of this._listeners.get('load') || []) fn({ type: 'load' });
+              for (const fn of this._listeners.get('loadend') || []) fn({ type: 'loadend' });
+            })();
+          }
+        }
+
+        const capturedFetch = async (url, init) => {
+          const uStr = typeof url === 'string' ? url : String(url && url.url ? url.url : url);
+          nativeCalls.push({ url: uStr, init });
+          if (uStr.startsWith('/__olaz/http')) {
+            return new Response(JSON.stringify({ ok: true }), {
+              status: 200,
+              headers: { 'x-olaz-upstream-status': '200', 'content-type': 'application/json' },
+            });
+          }
+          const resolved = uStr.startsWith('/') ? cfg.baseUrl + uStr : uStr;
+          return globalThis.fetch(resolved, init);
+        };
+
+        const listeners = new Map();
+        const rootAttrs = {};
+        const docListeners = new Map();
+        let insertedHeaderBtns = [];
+        const contactHeader = {
+          _isContactHeader: true,
+          firstChild: null,
+          children: [],
+          matches: (sel) => sel.includes('.head__page__contact__tab'),
+          closest: (sel) => (sel.includes('.contact-pages') ? {} : null),
+          querySelector: (sel) =>
+            sel === '.kvzalo-mobile-back-btn' ? insertedHeaderBtns[0] || null : null,
+          insertBefore: (el) => {
+            insertedHeaderBtns.unshift(el);
+            contactHeader.firstChild = el;
+            return el;
+          },
+          appendChild: (el) => {
+            insertedHeaderBtns.push(el);
+            return el;
+          },
+        };
+
+        const makeEl = (tag) => {
+          const elListeners = new Map();
+          const classes = new Set();
+          const elById = new Map();
+          const el = {
+            tagName: String(tag || 'DIV').toUpperCase(),
+            style: {},
+            children: [],
+            classList: {
+              add(...cs) { cs.forEach((c) => classes.add(c)); },
+              remove(...cs) { cs.forEach((c) => classes.delete(c)); },
+              contains(c) { return classes.has(c); },
+              toggle(c, force) {
+                const want = force === undefined ? !classes.has(c) : Boolean(force);
+                if (want) classes.add(c);
+                else classes.delete(c);
+                return want;
+              },
+            },
+            setAttribute() {},
+            getAttribute() { return null; },
+            addEventListener(t, fn) {
+              if (!elListeners.has(t)) elListeners.set(t, []);
+              elListeners.get(t).push(fn);
+            },
+            removeEventListener() {},
+            click() {
+              if (el.type === 'file') {
+                const fileBlob = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4])], {
+                  type: 'image/jpeg',
+                });
+                fileBlob.name = 'test_pic.jpg';
+                el.files = [fileBlob];
+                for (const fn of elListeners.get('change') || []) fn({ type: 'change' });
+              }
+            },
+            attachShadow() {
+              const sh = makeEl('shadow');
+              this.shadowRoot = sh;
+              return sh;
+            },
+            appendChild(c) { this.children.push(c); return c; },
+            removeChild() {},
+            remove() {},
+            getElementById(id) {
+              const k = String(id);
+              if (!elById.has(k)) {
+                const c = makeEl('div');
+                c.id = k;
+                elById.set(k, c);
+              }
+              return elById.get(k);
+            },
+            querySelector: () => null,
+            querySelectorAll: () => [],
+          };
+          return el;
+        };
+
+        const win = {
+          crypto: globalThis.crypto,
+          TextEncoder: globalThis.TextEncoder,
+          TextDecoder: globalThis.TextDecoder,
+          URL: globalThis.URL,
+          URLSearchParams: globalThis.URLSearchParams,
+          atob: globalThis.atob,
+          btoa: globalThis.btoa,
+          setTimeout: globalThis.setTimeout,
+          clearTimeout: globalThis.clearTimeout,
+          setInterval: globalThis.setInterval,
+          clearInterval: globalThis.clearInterval,
+          queueMicrotask: globalThis.queueMicrotask,
+          fetch: capturedFetch,
+          Request: globalThis.Request,
+          Response: globalThis.Response,
+          Headers: globalThis.Headers,
+          Blob: globalThis.Blob,
+          FormData: FakeFormData,
+          AbortController: globalThis.AbortController,
+          BroadcastChannel: globalThis.BroadcastChannel,
+          Event: globalThis.Event,
+          MessageEvent: globalThis.MessageEvent,
+          DOMException: globalThis.DOMException,
+          XMLHttpRequest: FakeNativeXHR,
+          requestAnimationFrame: (fn) => setTimeout(fn, 0),
+          matchMedia: (q) => ({
+            matches: q.includes('599.98px'),
+            addEventListener() {},
+            addListener() {},
+          }),
+          location: {
+            href: cfg.baseUrl + '/index.html',
+            origin: cfg.baseUrl,
+            protocol: 'http:',
+            host: new URL(cfg.baseUrl).host,
+            pathname: '/index.html',
+            search: '',
+            assign() {},
+            replace() {},
+            reload() {},
+          },
+          navigator: {
+            userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile',
+            platform: 'iPhone',
+            hardwareConcurrency: 4,
+            onLine: true,
+          },
+          MessageChannel: globalThis.MessageChannel,
+          history: { state: null, pushState(s) { this.state = s; }, back() {} },
+          localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+          sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+          addEventListener(t, fn) {
+            if (!listeners.has(t)) listeners.set(t, []);
+            listeners.get(t).push(fn);
+          },
+          removeEventListener() {},
+          document: {
+            readyState: 'complete',
+            documentElement: {
+              setAttribute(k, v) { rootAttrs[k] = String(v); },
+              getAttribute(k) { return rootAttrs[k] || null; },
+              appendChild() {},
+            },
+            head: makeEl('head'),
+            body: makeEl('body'),
+            createElement: (t) => makeEl(t),
+            getElementById: () => null,
+            querySelector: (sel) => (sel.includes('.head__page__contact__tab') ? contactHeader : null),
+            querySelectorAll: (sel) => (sel.includes('.head__page__contact__tab') ? [contactHeader] : []),
+            addEventListener(t, fn) {
+              if (!docListeners.has(t)) docListeners.set(t, []);
+              docListeners.get(t).push(fn);
+            },
+            dispatchEvent() {},
+          },
+          console: { log() {}, warn() {}, error: console.error.bind(console), info() {}, debug() {} },
+        };
+        win.window = win;
+        win.self = win;
+        win.globalThis = win;
+        vm.createContext(win);
+        vm.runInContext(fs.readFileSync(cfg.cryptoJs, 'utf8'), win, { filename: 'crypto_sync.js' });
+        vm.runInContext(fs.readFileSync(cfg.preloadJs, 'utf8'), win, { filename: 'preload.js' });
+
+        // Test A: Preload-stage `getMd5LargeFileObject`, `$zpc.zfile.getChecksum`, `$zapp.checkNetworkTimeout`
+        const rawBytes = Buffer.from('hello-kvzalo-md5-check');
+        const expectedMd5 = nodeCrypto.createHash('md5').update(rawBytes).digest('hex');
+        win.$znode.fs.writeFileSync('/olaz-vfs/tmp/sample.jpg', new Uint8Array(rawBytes));
+        const preloadMd5 = await win.$zFileManager.getMd5LargeFileObject('/olaz-vfs/tmp/sample.jpg');
+        if (preloadMd5 !== expectedMd5) throw new Error('preload getMd5LargeFileObject mismatch: ' + JSON.stringify(preloadMd5));
+        const zpcMd5 = await win.$zpc.zfile.getChecksum('/olaz-vfs/tmp/sample.jpg');
+        if (zpcMd5 !== expectedMd5) throw new Error('preload $zpc.zfile.getChecksum mismatch: ' + JSON.stringify(zpcMd5));
+        if (typeof win.$zapp?.checkNetworkTimeout !== 'function') throw new Error('$zapp.checkNetworkTimeout missing');
+        const timeoutRes = await win.$zapp.checkNetworkTimeout();
+        if (timeoutRes !== false) throw new Error('expected $zapp.checkNetworkTimeout() === false, got ' + timeoutRes);
+
+        // Load media_bridge.js too and verify overridden `getMd5LargeFileObject` ALSO returns plain hex MD5
+        vm.runInContext(fs.readFileSync(cfg.mediaBridgeJs, 'utf8'), win, { filename: 'media_bridge.js' });
+        const mediaMd5 = await win.$zFileManager.getMd5LargeFileObject('/olaz-vfs/tmp/sample.jpg');
+        if (mediaMd5 !== expectedMd5) throw new Error('media_bridge getMd5LargeFileObject mismatch: ' + JSON.stringify(mediaMd5));
+
+        // Test B: Connectivity probe XHR (`google.com` & `apple.com`) + fetch -> `/__olaz/health` 200 OK
+        for (const probeUrl of [
+          'https://www.google.com?_=12345',
+          'https://www.apple.com/?_=67890',
+        ]) {
+          await new Promise((resolve, reject) => {
+            const x = new win.XMLHttpRequest();
+            x.open('GET', probeUrl, true);
+            x.onload = () => {
+              if (x.status === 200) resolve();
+              else reject(new Error('probe status ' + x.status));
+            };
+            x.onerror = () => reject(new Error('probe XHR errored'));
+            x.send();
+          });
+        }
+        if (nativeXhrUrls.some((u) => !u.includes('/__olaz/health'))) {
+          throw new Error('expected all probe XHRs to rewrite to /__olaz/health, got: ' + JSON.stringify(nativeXhrUrls));
+        }
+        const fetchProbe = await win.fetch('https://www.google.com/?_=abc');
+        if (fetchProbe.status !== 200) throw new Error('fetch probe failed: ' + fetchProbe.status);
+
+        // Test C: FormData Blob missing/.name === "undefined" serializes valid filename (never "undefined")
+        const unnamedBlob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' });
+        unnamedBlob.name = 'undefined';
+        const fd = new FakeFormData();
+        fd.append('chunkContent', unnamedBlob);
+        await new Promise((resolve, reject) => {
+          const x = new win.XMLHttpRequest();
+          x.open('POST', 'https://files-wpa.chat.zalo.me/api/group/photo_original/upload', true);
+          x.onload = () => resolve();
+          x.onerror = () => reject(new Error('upload xhr failed'));
+          x.send(fd);
+        });
+        const relayPost = nativeCalls.find((c) => c.url.startsWith('/__olaz/http'));
+        if (!relayPost) throw new Error('missing /__olaz/http call');
+        const bodyText = Buffer.from(relayPost.init.body).toString('utf8');
+        if (bodyText.includes('filename="undefined"') || !bodyText.includes('filename="upload.jpeg"')) {
+          throw new Error('unexpected multipart filename in body: ' + bodyText);
+        }
+
+        // Test D: `getPhotoWithPaths` returns fast-path `path: ''`, `needReadBlob: false` for <= maxSizePhoto,
+        // and `path: dest`, `needReadBlob: true` for > maxSizePhoto
+        const smallRes = await win.$zFileManager.getPhotoWithPaths('Choose', '', { maxSizePhoto: 1024 });
+        const dSmall = smallRes?.photoResults?.[0]?.data;
+        if (!dSmall || dSmall.path !== '' || dSmall.needReadBlob !== false || !ArrayBuffer.isView(dSmall.content) || dSmall.content.byteLength !== 8) {
+          throw new Error('unexpected small photo fast-path result: ' + JSON.stringify(smallRes));
+        }
+        const largeRes = await win.$zFileManager.getPhotoWithPaths('Choose', '', { maxSizePhoto: 2 });
+        const dLarge = largeRes?.photoResults?.[0]?.data;
+        if (!dLarge || !dLarge.path || dLarge.needReadBlob !== true) {
+          throw new Error('unexpected large photo result: ' + JSON.stringify(largeRes));
+        }
+
+        // Test E: Mobile Contacts click `.menu-contact .menu-item` -> chat pane + Back button, `.conv-back-btn` -> list, Cloud -> chat
+        await new Promise((r) => setTimeout(r, 30));
+        const clickFns = docListeners.get('click') || [];
+        const contactItem = { closest: (sel) => (sel.includes('.menu-contact .menu-item') ? {} : null) };
+        for (const fn of clickFns) fn({ target: contactItem });
+        await new Promise((r) => setTimeout(r, 20));
+        if (rootAttrs['data-kvzalo-mobile-pane'] !== 'chat') {
+          throw new Error('expected data-kvzalo-mobile-pane="chat" after clicking .menu-contact .menu-item');
+        }
+        if (insertedHeaderBtns.length === 0) {
+          throw new Error('expected Back button injected into .head__page__contact__tab');
+        }
+        const backEl = { closest: (sel) => (sel.includes('.conv-back-btn') ? {} : null) };
+        for (const fn of clickFns) fn({ target: backEl });
+        if (rootAttrs['data-kvzalo-mobile-pane'] !== 'list') {
+          throw new Error('expected .conv-back-btn click to return to list pane');
+        }
+        const cloudBtn = {
+          closest: (sel) => (sel === '#main-tab' || sel.includes('fa-icon-cloud') ? {} : null),
+        };
+        for (const fn of clickFns) fn({ target: cloudBtn });
+        if (rootAttrs['data-kvzalo-mobile-pane'] !== 'chat') {
+          throw new Error('expected My Cloud dock button click to open chat/detail pane');
+        }
+
+        process.stdout.write(JSON.stringify({ ok: true }), () => process.exit(0));
+      })().catch((err) => {
+        console.error(err);
+        process.exit(1);
+      });
+    "#;
+
+    let mut child = Command::new("node")
+        .arg("-e")
+        .arg(node_script)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn node v0.3.11 harness");
+
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(serde_json::to_string(&payload).unwrap().as_bytes())
+        .unwrap();
+
+    let out = tokio::task::spawn_blocking(move || child.wait_with_output())
+        .await
+        .unwrap()
+        .expect("wait node harness");
+    server.shutdown().await;
+    if !out.status.success() {
+        panic!(
+            "v0.3.11 parity test failed:\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let parsed: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(parsed["ok"], true);
+}
+
+
