@@ -2273,3 +2273,456 @@ async fn zero_copy_asar_caching_etag_and_concurrent_burst_test() {
     server.shutdown().await;
 }
 
+#[tokio::test]
+async fn relay_timeout_returns_408_distinct_from_502() {
+    use olaz_web::{AllowlistValidator, StatelessRelay};
+    use std::time::Duration;
+
+    // 1. Slow mock upstream that accepts TCP connections and sleeps past the relay timeout
+    let slow_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let slow_addr = slow_listener.local_addr().unwrap();
+    let slow_task = tokio::spawn(async move {
+        while let Ok((sock, _)) = slow_listener.accept().await {
+            tokio::spawn(async move {
+                let _held = sock;
+                tokio::time::sleep(Duration::from_millis(600)).await;
+            });
+        }
+    });
+
+    // 2. Immediately-closed port to produce a fast TCP connect refusal (`502 Bad Gateway`)
+    let dead_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dead_port = dead_listener.local_addr().unwrap().port();
+    drop(dead_listener);
+
+    let mut dns_overrides = HashMap::new();
+    dns_overrides.insert(
+        "qr.chat.zalo.me".to_string(),
+        vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
+    );
+    let validator = AllowlistValidator::new(AllowlistConfig {
+        allow_loopback_upstream_for_tests: true,
+        dns_overrides,
+    });
+    let relay = StatelessRelay::with_http_timeout(validator, Duration::from_millis(80))
+        .expect("build relay with short timeout");
+
+    async fn run_one_relay(relay: &StatelessRelay, url: &str) -> String {
+        let srv_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let srv_addr = srv_listener.local_addr().unwrap();
+        let (cli_res, srv_res) =
+            tokio::join!(tokio::net::TcpStream::connect(srv_addr), srv_listener.accept());
+        let mut client_sock = cli_res.unwrap();
+        let (mut server_sock, _) = srv_res.unwrap();
+
+        relay
+            .handle_http_relay(
+                url,
+                "GET",
+                None,
+                None,
+                bytes::Bytes::new(),
+                &mut server_sock,
+            )
+            .await
+            .expect("relay writes HTTP response");
+        drop(server_sock);
+
+        let mut buf = Vec::new();
+        client_sock.read_to_end(&mut buf).await.unwrap();
+        String::from_utf8_lossy(&buf).into_owned()
+    }
+
+    let timeout_resp = run_one_relay(
+        &relay,
+        &format!("http://qr.chat.zalo.me:{}/api/login/getLoginInfo", slow_addr.port()),
+    )
+    .await;
+    assert!(
+        timeout_resp.starts_with("HTTP/1.1 408 Request Timeout\r\n"),
+        "slow upstream must yield 408 Request Timeout, got: {timeout_resp}"
+    );
+    assert!(
+        timeout_resp
+            .to_ascii_lowercase()
+            .contains("x-olaz-upstream-status: 408\r\n"),
+        "expected X-Olaz-Upstream-Status: 408 header, got: {timeout_resp}"
+    );
+    assert!(
+        timeout_resp.contains(r#"{"error":"upstream_timeout"}"#),
+        "expected upstream_timeout JSON body, got: {timeout_resp}"
+    );
+
+    let refused_resp = run_one_relay(
+        &relay,
+        &format!("http://qr.chat.zalo.me:{dead_port}/api/login/getLoginInfo"),
+    )
+    .await;
+    assert!(
+        refused_resp.starts_with("HTTP/1.1 502 Bad Gateway\r\n"),
+        "connection refused must yield 502 Bad Gateway, got: {refused_resp}"
+    );
+    assert!(
+        refused_resp.contains(r#"{"error":"upstream_unreachable"}"#),
+        "expected upstream_unreachable JSON body, got: {refused_resp}"
+    );
+
+    slow_task.abort();
+}
+
+#[test]
+fn crypto_subtle_polyfill_rsa_zdb4_binnet_and_sqlite_backup_parity() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let payload = json!({
+        "cryptoJs": manifest_dir.join("js/crypto_sync.js").to_string_lossy(),
+        "preloadSource": olaz_web::PRELOAD_JS,
+        "bridgeTableScript": olaz_web::web_bridge_spec_script(),
+    });
+
+    let node_harness = r#"
+      const fs = require('node:fs');
+      const os = require('node:os');
+      const path = require('node:path');
+      const vm = require('node:vm');
+      const assert = require('node:assert/strict');
+      const nodeCrypto = require('node:crypto');
+      const { execFileSync } = require('node:child_process');
+      const { DatabaseSync } = require('node:sqlite');
+
+      const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+
+      // Minimal Storage + DOM + non-secure HTTP window shim where native `crypto.subtle` is ABSENT!
+      const stores = new Map();
+      class Storage {
+        constructor(id) { this._id = id; stores.set(id, new Map()); }
+        _m() { return stores.get(this._id); }
+        get length() { return this._m().size; }
+        key(i) { return Array.from(this._m().keys())[i] ?? null; }
+        getItem(k) { return this._m().has(String(k)) ? this._m().get(String(k)) : null; }
+        setItem(k, v) { this._m().set(String(k), String(v)); }
+        removeItem(k) { this._m().delete(String(k)); }
+        clear() { this._m().clear(); }
+      }
+      const makeElem = (tag) => ({
+        tagName: String(tag || 'DIV').toUpperCase(),
+        style: {},
+        children: [],
+        childNodes: [],
+        dataset: {},
+        classList: { _s: new Set(), add(...a){a.forEach(x=>this._s.add(x));}, remove(...a){a.forEach(x=>this._s.delete(x));}, contains(x){return this._s.has(x);}, toggle(x, force){ const next = force !== undefined ? Boolean(force) : !this._s.has(x); if (next) this._s.add(x); else this._s.delete(x); return next; } },
+        appendChild(c) { this.children.push(c); return c; },
+        removeChild(c) { return c; },
+        setAttribute(k, v) { this[k] = v; },
+        getAttribute(k) { return this[k] ?? null; },
+        addEventListener() {},
+        removeEventListener() {},
+        attachShadow() {
+          const byId = new Map();
+          const sh = {
+            mode: 'open',
+            innerHTML: '',
+            appendChild() {},
+            getElementById(id) {
+              const k = String(id);
+              if (!byId.has(k)) {
+                const child = makeElem('div');
+                child.id = k;
+                byId.set(k, child);
+              }
+              return byId.get(k);
+            },
+            querySelector() { return null; },
+            querySelectorAll() { return []; },
+          };
+          this.shadowRoot = sh;
+          return sh;
+        },
+      });
+
+      const win = {
+        // Deliberately omit `crypto.subtle` to simulate `http://192.168.1.10:48226` non-secure context!
+        crypto: {
+          getRandomValues: (arr) => nodeCrypto.webcrypto.getRandomValues(arr),
+          randomUUID: () => nodeCrypto.randomUUID(),
+        },
+        isSecureContext: false,
+        TextEncoder,
+        TextDecoder,
+        URL,
+        URLSearchParams,
+        atob,
+        btoa,
+        setTimeout,
+        clearTimeout,
+        setInterval,
+        clearInterval,
+        queueMicrotask,
+        fetch: globalThis.fetch,
+        Request: globalThis.Request,
+        Response: globalThis.Response,
+        Headers: globalThis.Headers,
+        Blob: globalThis.Blob,
+        AbortController: globalThis.AbortController,
+        BroadcastChannel: globalThis.BroadcastChannel,
+        Event: globalThis.Event,
+        MessageEvent: globalThis.MessageEvent,
+        DOMException: globalThis.DOMException,
+        console,
+      };
+      win.window = win;
+      win.self = win;
+      win.globalThis = win;
+      win.Storage = Storage;
+      win.localStorage = new Storage('ls');
+      win.sessionStorage = new Storage('ss');
+      win.location = {
+        href: 'http://192.168.1.10:48226/index.html?type=23&client_version=695&fail_sqlite3=true',
+        origin: 'http://192.168.1.10:48226',
+        protocol: 'http:',
+        host: '192.168.1.10:48226',
+        pathname: '/index.html',
+        search: '?type=23&client_version=695&fail_sqlite3=true',
+        replace() {},
+        reload() {},
+      };
+      win.navigator = {
+        userAgent: 'Mozilla/5.0 HeadlessChrome',
+        platform: 'Linux x86_64',
+        hardwareConcurrency: 8,
+        onLine: true,
+      };
+      win.document = {
+        readyState: 'complete',
+        head: makeElem('head'),
+        body: makeElem('body'),
+        documentElement: makeElem('html'),
+        createElement: makeElem,
+        getElementById() { return null; },
+        querySelectorAll() { return []; },
+        addEventListener() {},
+        dispatchEvent() { return true; },
+      };
+      win.addEventListener = () => {};
+      win.dispatchEvent = () => true;
+
+      vm.createContext(win);
+      vm.runInContext(fs.readFileSync(input.cryptoJs, 'utf8'), win, { filename: 'crypto_sync.js' });
+      vm.runInContext(input.bridgeTableScript, win, { filename: 'bridge_table.js' });
+      vm.runInContext(input.preloadSource, win, { filename: 'preload.js' });
+
+      (async () => {
+        await win.__olazBootReady;
+
+        // 1. SubtleCrypto polyfill installed cleanly even when `isSecureContext === false`
+        assert.equal(typeof win.crypto.subtle, 'object');
+        assert.equal(typeof win.crypto.subtle.digest, 'function');
+        const msg = new TextEncoder().encode('olaz-lan-http-subtle-test');
+        const gotHash = new Uint8Array(await win.crypto.subtle.digest('SHA-256', msg));
+        const expHash = new Uint8Array(await nodeCrypto.webcrypto.subtle.digest('SHA-256', msg));
+        assert.deepEqual(gotHash, expHash);
+
+        // AES-GCM polyfill -> native Node webcrypto round-trip
+        const aesKeyRaw = nodeCrypto.randomBytes(32);
+        const iv = nodeCrypto.randomBytes(12);
+        const polyKey = await win.crypto.subtle.importKey('raw', aesKeyRaw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+        const natKey = await nodeCrypto.webcrypto.subtle.importKey('raw', aesKeyRaw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+        const ct = await win.crypto.subtle.encrypt({ name: 'AES-GCM', iv }, polyKey, msg);
+        const pt = new Uint8Array(await nodeCrypto.webcrypto.subtle.decrypt({ name: 'AES-GCM', iv }, natKey, ct));
+        assert.deepEqual(pt, msg);
+
+        // 2. `$znode.crypto` RSA-2048 SyncMessageKeyGenerator parity (`generateKeyPairSync` + `privateDecrypt`)
+        assert.equal(win.$znode.crypto.constants.RSA_PKCS1_PADDING, nodeCrypto.constants.RSA_PKCS1_PADDING);
+        const pair = win.$znode.crypto.generateKeyPairSync(
+          'rsa',
+          {
+            modulusLength: 2048,
+            publicKeyEncoding: { type: 'spki', format: 'der' },
+            privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
+          },
+          { publicKey: 'base64', privateKey: '' }
+        );
+        assert.ok(typeof pair.publicKey === 'string' && pair.publicKey.length > 200);
+        assert.ok(pair.privateKey.includes('BEGIN RSA PRIVATE KEY'));
+
+        const syncAesHex = nodeCrypto.randomBytes(32);
+        const spkiDer = Buffer.from(pair.publicKey, 'base64');
+        const pubObj = nodeCrypto.createPublicKey({ key: spkiDer, format: 'der', type: 'spki' });
+        const rsaEnc = nodeCrypto.publicEncrypt(
+          { key: pubObj, padding: nodeCrypto.constants.RSA_PKCS1_PADDING },
+          syncAesHex
+        ).toString('base64');
+        const decHex = win.$znode.crypto.privateDecrypt(
+          pair.privateKey,
+          win.$znode.crypto.constants.RSA_PKCS1_PADDING,
+          rsaEnc,
+          { input: 'base64', output: 'hex' }
+        );
+        const decB64 = win.$znode.crypto.privateDecrypt(
+          pair.privateKey,
+          win.$znode.crypto.constants.RSA_PKCS1_PADDING,
+          rsaEnc,
+          { input: 'base64', output: 'base64' }
+        );
+        assert.equal(decHex, syncAesHex.toString('hex'));
+        assert.equal(decB64, syncAesHex.toString('base64'));
+
+        // 3. Build a real SQLite 3 backup DB -> XZ compress -> ZDB4.0 AES-256-CBC 64K container ->
+        //    `dbUtilsAddon.decompressAndDecryptDb_V2` -> `$zsqlite.createConnection` query parity!
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'olaz-zdb4-test-'));
+        const dbFile = path.join(tmpDir, 'chat.db');
+        try {
+          const sqlite = new DatabaseSync(dbFile);
+          sqlite.exec(`
+            CREATE TABLE ChatContent (msgId TEXT PRIMARY KEY, ownerId TEXT, ts INTEGER, message TEXT, msgType INTEGER);
+            CREATE TABLE chats (id TEXT PRIMARY KEY, ownerId TEXT, ts INTEGER, msg TEXT);
+            CREATE TABLE threads (id TEXT PRIMARY KEY, name TEXT);
+          `);
+          const insMsg = sqlite.prepare('INSERT INTO ChatContent (msgId, ownerId, ts, message, msgType) VALUES (?, ?, ?, ?, ?)');
+          for (let i = 1; i <= 5; i++) {
+            insMsg.run('m_' + i, 'u_99', 1700000000 + i, 'hello-backup-' + i + '-' + 'x'.repeat(20), 1);
+          }
+          sqlite.prepare('INSERT INTO chats (id, ownerId, ts, msg) VALUES (?, ?, ?, ?)').run('c1', 'u_99', 1700000005, 'latest-chat');
+          sqlite.prepare('INSERT INTO threads (id, name) VALUES (?, ?)').run('u_99', 'Alice');
+          sqlite.close();
+
+          const dbBytes = fs.readFileSync(dbFile);
+          const xzBytes = execFileSync('xz', ['-z', '-c'], { input: dbBytes });
+
+          // Construct ZDB4.0 plaintext header + file table + XZ stream
+          const nameBuf = Buffer.from('chat.db', 'utf8');
+          const hdr = Buffer.alloc(18 + 4 + nameBuf.length + 4);
+          Buffer.from('ZDB4.0').copy(hdr, 0);
+          hdr.writeUInt32BE(1, 14);
+          hdr.writeUInt32BE(nameBuf.length, 18);
+          nameBuf.copy(hdr, 22);
+          hdr.writeUInt32BE(dbBytes.length, 22 + nameBuf.length);
+          const zdbPlain = Buffer.concat([hdr, xzBytes]);
+
+          // Encrypt per 64 KiB chunk with AES-256-CBC(key32, zeroIV)
+          const rawKey = '0123456789abcdef0123456789abcdef';
+          const key32 = Buffer.from(rawKey.toUpperCase(), 'utf8');
+          const zeroIv = Buffer.alloc(16, 0);
+          const CHUNK = 65536;
+          const encChunks = [];
+          for (let off = 0; off < zdbPlain.length; off += CHUNK) {
+            const slice = zdbPlain.subarray(off, Math.min(CHUNK, zdbPlain.length - off));
+            const aligned = Math.floor(slice.length / 16) * 16;
+            if (aligned > 0) {
+              const ciph = nodeCrypto.createCipheriv('aes-256-cbc', key32, zeroIv);
+              ciph.setAutoPadding(false);
+              encChunks.push(ciph.update(slice.subarray(0, aligned)), ciph.final());
+            }
+            if (aligned < slice.length) {
+              encChunks.push(slice.subarray(aligned));
+            }
+          }
+          const encArchive = Buffer.concat(encChunks);
+
+          win.$znode.fs.writeFileSync('/sync/backup.zdb', encArchive);
+          const unpackRes = win.$znode.nativelibs.dbUtils().decompressAndDecryptDb_V2(
+            '/sync/backup.zdb',
+            '/sync/out',
+            rawKey
+          );
+          assert.equal(unpackRes.result, 0, JSON.stringify(unpackRes));
+
+          // Verify `$zsqlite` keeps main SQLite disabled while allowing read-only backup queries
+          assert.equal(win.$zsqlite.isLoadedLib(), false);
+          assert.ok(win.location.search.includes('fail_sqlite3=true'));
+
+          const conn = win.$zsqlite.createConnection('/sync/out/chat.db', {});
+          await conn.open();
+          const allMsgs = await conn.getAllQuery(
+            'SELECT msgId, ownerId, ts, message FROM ChatContent WHERE ownerId = ? ORDER BY ts DESC LIMIT 3',
+            ['u_99']
+          );
+          assert.equal(allMsgs.length, 3);
+          assert.equal(allMsgs[0].msgId, 'm_5');
+          assert.equal(allMsgs[2].msgId, 'm_3');
+          const oneThread = await conn.getQuery('SELECT id, name FROM threads WHERE id = ?', ['u_99']);
+          assert.equal(oneThread.name, 'Alice');
+          await conn.close();
+        } finally {
+          fs.rmSync(tmpDir, { recursive: true, force: true });
+        }
+
+        // 4. `dbUtilsAddon.parseBinNet` TLV parse parity (`property`, `attachs`, `quote`, `mentions`)
+        const mkTlv = (tag, buf) => {
+          const h = Buffer.alloc(8);
+          h.writeUInt32LE(tag, 0);
+          h.writeUInt32LE(buf.length, 4);
+          return Buffer.concat([h, buf]);
+        };
+        const mkI32 = (n) => { const b = Buffer.alloc(4); b.writeInt32LE(n, 0); return b; };
+        const propTlv = Buffer.concat([
+          mkTlv(0x1e, mkI32(1024)),
+          mkTlv(0x21, Buffer.from('png')),
+        ]);
+        const attachTlv = Buffer.concat([
+          mkTlv(0x28, Buffer.from('photo')),
+          mkTlv(0x2f, Buffer.from('Photo Title')),
+          mkTlv(0x30, Buffer.from('https://example.invalid/pic.png')),
+        ]);
+        const quoteTlv = Buffer.concat([
+          mkTlv(0x50, mkI32(77)),
+          mkTlv(0x56, Buffer.from('quoted msg')),
+        ]);
+        const mentionTlv = Buffer.concat([
+          mkTlv(0x65, mkI32(42)),
+          mkTlv(0x66, mkI32(0)),
+          mkTlv(0x67, mkI32(5)),
+        ]);
+        const binNet = Buffer.concat([
+          mkTlv(0x05, propTlv),
+          mkTlv(0x06, attachTlv),
+          mkTlv(0x07, quoteTlv),
+          mkTlv(0x08, mentionTlv),
+          mkTlv(0x09, mkI32(1)),
+          mkTlv(0x0b, Buffer.from('hello from binnet')),
+        ]);
+        const parsedBin = win.$znode.nativelibs.dbUtils().parseBinNet(binNet);
+        assert.equal(parsedBin.result, 0, JSON.stringify(parsedBin));
+        assert.equal(parsedBin.data.property.ext, 'png');
+        assert.equal(parsedBin.data.property.size, 1024);
+        assert.equal(parsedBin.data.attachs[0].type, 'photo');
+        assert.equal(parsedBin.data.attachs[0].title, 'Photo Title');
+        assert.equal(parsedBin.data.quote.msg, 'quoted msg');
+        assert.equal(parsedBin.data.mentions[0].uid, 42);
+        assert.equal(parsedBin.data.quoteStatus, 1);
+        assert.equal(parsedBin.data.data, 'hello from binnet');
+
+        process.stdout.write(JSON.stringify({ ok: true }), () => process.exit(0));
+      })().catch((err) => {
+        console.error(err);
+        process.exit(1);
+      });
+    "#;
+
+    let mut child = Command::new("node")
+        .arg("-e")
+        .arg(node_harness)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn node crypto/sync parity harness");
+
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(serde_json::to_string(&payload).unwrap().as_bytes())
+        .unwrap();
+
+    let out = child.wait_with_output().expect("wait node parity harness");
+    if !out.status.success() {
+        panic!(
+            "crypto_subtle_polyfill_rsa_zdb4_binnet_and_sqlite_backup_parity failed:\nstdout: {}\nstderr: {}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let parsed: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(parsed["ok"], true);
+}
+

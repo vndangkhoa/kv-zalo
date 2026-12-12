@@ -2708,6 +2708,2411 @@ function initializeSessionCryptoCore(root) {
   }
 
   // ==========================================================================
+  // 10. Browser-Local BigInt RSA-2048 + `crypto.subtle` Polyfill (LAN HTTP)
+  // ==========================================================================
+
+  const RSA_CONSTANTS = Object.freeze({
+    RSA_PKCS1_PADDING: 1,
+    RSA_NO_PADDING: 3,
+    RSA_PKCS1_OAEP_PADDING: 4,
+    RSA_PKCS1_PSS_PADDING: 6,
+  });
+
+  function bigIntToBytes(n, minLen = 0) {
+    if (n < 0n) throw new Error('Negative BigInt not supported');
+    let hex = n.toString(16);
+    if (hex.length & 1) hex = '0' + hex;
+    const rawLen = hex === '00' && minLen === 0 ? 1 : hex.length >> 1;
+    const outLen = Math.max(minLen, rawLen);
+    const out = new Uint8Array(outLen);
+    const start = outLen - rawLen;
+    for (let i = 0; i < rawLen; i++) {
+      out[start + i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    }
+    return out;
+  }
+
+  function bytesToBigInt(bytes) {
+    const u8 = toU8(bytes);
+    if (u8.byteLength === 0) return 0n;
+    let hex = '';
+    for (let i = 0; i < u8.byteLength; i++) {
+      const h = u8[i].toString(16);
+      hex += h.length === 1 ? '0' + h : h;
+    }
+    return BigInt('0x' + hex);
+  }
+
+  function modPow(base, exp, mod) {
+    if (mod === 1n) return 0n;
+    let res = 1n;
+    let b = ((base % mod) + mod) % mod;
+    let e = exp;
+    while (e > 0n) {
+      if ((e & 1n) === 1n) res = (res * b) % mod;
+      e >>= 1n;
+      if (e > 0n) b = (b * b) % mod;
+    }
+    return res;
+  }
+
+  function gcdBig(a, b) {
+    let x = a < 0n ? -a : a;
+    let y = b < 0n ? -b : b;
+    while (y !== 0n) {
+      const t = x % y;
+      x = y;
+      y = t;
+    }
+    return x;
+  }
+
+  function modInv(a, m) {
+    let m0 = m;
+    let x0 = 0n;
+    let x1 = 1n;
+    let aa = ((a % m) + m) % m;
+    while (aa > 1n) {
+      const q = aa / m;
+      let t = m;
+      m = aa % m;
+      aa = t;
+      t = x0;
+      x0 = x1 - q * x0;
+      x1 = t;
+    }
+    if (aa !== 1n) throw new Error('Modular inverse does not exist');
+    return x1 < 0n ? x1 + m0 : x1;
+  }
+
+  const SMALL_PRIMES = [
+    3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97,
+    101, 103, 107, 109, 113, 127, 131, 137, 139, 149, 151, 157, 163, 167, 173, 179, 181, 191, 193,
+    197, 199, 211, 223, 227, 229, 233, 239, 241, 251, 257, 263, 269, 271, 277, 281, 283, 293, 307,
+    311, 313, 317, 331, 337, 347, 349, 353, 359, 367, 373, 379, 383, 389, 397, 401, 409, 419, 421,
+    431, 433, 439, 443, 449, 457, 461, 463, 467, 479, 487, 491, 499, 503, 509, 521, 523, 541,
+  ];
+  const SMALL_PRIMES_BIG = SMALL_PRIMES.map((p) => BigInt(p));
+  const FIXED_MR_BASES = [2n, 3n, 5n, 7n, 11n, 13n, 17n, 19n];
+
+  function randomOddWithTopBits(bitLen) {
+    const byteLen = (bitLen + 7) >>> 3;
+    const buf = csprngBytes(byteLen);
+    const excessBits = byteLen * 8 - bitLen;
+    if (excessBits > 0) {
+      buf[0] &= (1 << (8 - excessBits)) - 1;
+    }
+    const topMask = 1 << (7 - excessBits);
+    const secondBitByte = 7 - excessBits - 1;
+    buf[0] |= topMask;
+    if (secondBitByte >= 0) {
+      buf[0] |= 1 << secondBitByte;
+    } else if (byteLen > 1) {
+      buf[1] |= 0x80;
+    }
+    buf[byteLen - 1] |= 1;
+    return bytesToBigInt(buf);
+  }
+
+  function isProbablePrime(n) {
+    if (n < 2n) return false;
+    if ((n & 1n) === 0n) return n === 2n;
+    for (let i = 0; i < SMALL_PRIMES_BIG.length; i++) {
+      const p = SMALL_PRIMES_BIG[i];
+      if (n === p) return true;
+      if (n % p === 0n) return false;
+    }
+    let d = n - 1n;
+    let s = 0;
+    while ((d & 1n) === 0n) {
+      d >>= 1n;
+      s++;
+    }
+    const nMinus1 = n - 1n;
+    for (let i = 0; i < FIXED_MR_BASES.length; i++) {
+      const a = FIXED_MR_BASES[i];
+      if (a >= n) continue;
+      let x = modPow(a, d, n);
+      if (x === 1n || x === nMinus1) continue;
+      let composite = true;
+      for (let r = 1; r < s; r++) {
+        x = (x * x) % n;
+        if (x === nMinus1) {
+          composite = false;
+          break;
+        }
+      }
+      if (composite) return false;
+    }
+    return true;
+  }
+
+  function generatePrime(bitLen) {
+    while (true) {
+      let cand = randomOddWithTopBits(bitLen);
+      // Step by 2 across a quick small-prime window so fewer BigInt allocations occur
+      for (let step = 0; step < 256; step++) {
+        if ((cand - 1n) % 65537n !== 0n) {
+          let divBySmall = false;
+          // Pre-filter mod 614889782588491410n? Keep simple loop over SMALL_PRIMES_BIG
+          for (let i = 0; i < SMALL_PRIMES_BIG.length; i++) {
+            if (cand % SMALL_PRIMES_BIG[i] === 0n) {
+              divBySmall = true;
+              break;
+            }
+          }
+          if (!divBySmall && isProbablePrime(cand)) {
+            return cand;
+          }
+        }
+        cand += 2n;
+      }
+    }
+  }
+
+  function generateRsaKeyObject(modulusLength = 2048, publicExponent = 65537n) {
+    const bits = Number(modulusLength) || 2048;
+    const e = typeof publicExponent === 'bigint' ? publicExponent : BigInt(publicExponent || 65537);
+    const pBits = (bits + 1) >>> 1;
+    const qBits = bits - pBits;
+    while (true) {
+      const p = generatePrime(pBits);
+      let q = generatePrime(qBits);
+      if (p === q) continue;
+      const n = p * q;
+      if (n.toString(2).length !== bits) continue;
+      const phi = (p - 1n) * (q - 1n);
+      if (gcdBig(e, phi) !== 1n) continue;
+      let primeP = p;
+      let primeQ = q;
+      if (primeP < primeQ) {
+        primeP = q;
+        primeQ = p;
+      }
+      const d = modInv(e, phi);
+      const dP = d % (primeP - 1n);
+      const dQ = d % (primeQ - 1n);
+      const qInv = modInv(primeQ, primeP);
+      return { modulusLength: bits, n, e, d, p: primeP, q: primeQ, dP, dQ, qInv };
+    }
+  }
+
+  function derEncodeLength(len) {
+    if (len < 0x80) return Uint8Array.of(len);
+    const bytes = [];
+    let t = len;
+    while (t > 0) {
+      bytes.unshift(t & 0xff);
+      t >>>= 8;
+    }
+    return Uint8Array.of(0x80 | bytes.length, ...bytes);
+  }
+
+  function derTlv(tag, bodyBytes) {
+    const body = toU8(bodyBytes);
+    const len = derEncodeLength(body.byteLength);
+    const out = new Uint8Array(1 + len.byteLength + body.byteLength);
+    out[0] = tag;
+    out.set(len, 1);
+    out.set(body, 1 + len.byteLength);
+    return out;
+  }
+
+  function derInteger(big) {
+    const bytes = bigIntToBytes(big);
+    if (bytes[0] & 0x80) {
+      const padded = new Uint8Array(bytes.byteLength + 1);
+      padded[0] = 0x00;
+      padded.set(bytes, 1);
+      return derTlv(0x02, padded);
+    }
+    return derTlv(0x02, bytes);
+  }
+
+  // AlgorithmIdentifier for rsaEncryption OID 1.2.840.113549.1.1.1 + NULL
+  const RSA_ALG_ID_DER = Uint8Array.of(
+    0x30, 0x0d,
+    0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01,
+    0x05, 0x00
+  );
+
+  function encodeRsaPublicPkcs1Der(keyObj) {
+    return derTlv(0x30, concatU8([derInteger(keyObj.n), derInteger(keyObj.e)]));
+  }
+
+  function encodeRsaPublicSpkiDer(keyObj) {
+    const pkcs1 = encodeRsaPublicPkcs1Der(keyObj);
+    const bitStringBody = concatU8([Uint8Array.of(0x00), pkcs1]);
+    return derTlv(0x30, concatU8([RSA_ALG_ID_DER, derTlv(0x03, bitStringBody)]));
+  }
+
+  function encodeRsaPrivatePkcs1Der(keyObj) {
+    return derTlv(
+      0x30,
+      concatU8([
+        derInteger(0n),
+        derInteger(keyObj.n),
+        derInteger(keyObj.e),
+        derInteger(keyObj.d),
+        derInteger(keyObj.p),
+        derInteger(keyObj.q),
+        derInteger(keyObj.dP),
+        derInteger(keyObj.dQ),
+        derInteger(keyObj.qInv),
+      ])
+    );
+  }
+
+  function encodeRsaPrivatePkcs8Der(keyObj) {
+    const pkcs1 = encodeRsaPrivatePkcs1Der(keyObj);
+    return derTlv(
+      0x30,
+      concatU8([derInteger(0n), RSA_ALG_ID_DER, derTlv(0x04, pkcs1)])
+    );
+  }
+
+  function wrapPem(label, derBytes) {
+    const b64 = bytesToBase64(derBytes, false);
+    const lines = [];
+    for (let i = 0; i < b64.length; i += 64) {
+      lines.push(b64.slice(i, i + 64));
+    }
+    return `-----BEGIN ${label}-----\n${lines.join('\n')}\n-----END ${label}-----\n`;
+  }
+
+  function unwrapPemOrDer(input) {
+    if (input && typeof input === 'object' && typeof input.key !== 'undefined') {
+      input = input.key;
+    }
+    if (typeof input === 'string') {
+      const m = /-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----/.exec(input);
+      if (m) {
+        return { label: m[1], der: decodeBase64Forgiving(m[2].replace(/\s+/g, '')) };
+      }
+      return { label: '', der: decodeBase64Forgiving(input) };
+    }
+    return { label: '', der: toU8(input) };
+  }
+
+  function readDerNode(bytes, offset) {
+    if (offset >= bytes.byteLength) throw new Error('Truncated ASN.1 DER');
+    const tag = bytes[offset];
+    let p = offset + 1;
+    if (p >= bytes.byteLength) throw new Error('Truncated ASN.1 length');
+    let len = bytes[p++];
+    if (len & 0x80) {
+      const numBytes = len & 0x7f;
+      if (numBytes === 0 || numBytes > 4 || p + numBytes > bytes.byteLength) {
+        throw new Error('Invalid ASN.1 DER length');
+      }
+      len = 0;
+      for (let i = 0; i < numBytes; i++) {
+        len = (len << 8) | bytes[p++];
+      }
+    }
+    if (p + len > bytes.byteLength) throw new Error('ASN.1 DER bounds exceeded');
+    return {
+      tag,
+      content: bytes.subarray(p, p + len),
+      next: p + len,
+    };
+  }
+
+  function readDerChildren(seqBytes) {
+    const out = [];
+    let p = 0;
+    while (p < seqBytes.byteLength) {
+      const node = readDerNode(seqBytes, p);
+      out.push(node);
+      p = node.next;
+    }
+    return out;
+  }
+
+  function derNodeToBigInt(node) {
+    if (node.tag !== 0x02) throw new Error('Expected ASN.1 INTEGER');
+    let c = node.content;
+    while (c.byteLength > 1 && c[0] === 0x00) c = c.subarray(1);
+    return bytesToBigInt(c);
+  }
+
+  function parseRsaPrivateKey(input) {
+    if (input && typeof input === 'object' && typeof input.n === 'bigint' && typeof input.d === 'bigint') {
+      return input;
+    }
+    const { der } = unwrapPemOrDer(input);
+    const rootNode = readDerNode(der, 0);
+    if (rootNode.tag !== 0x30) throw new Error('Invalid RSA private key DER');
+    let items = readDerChildren(rootNode.content);
+    // PKCS#8 PrivateKeyInfo: version (INT), AlgorithmIdentifier (SEQ), privateKey (OCTET STRING)
+    if (items.length >= 3 && items[1].tag === 0x30 && items[2].tag === 0x04) {
+      const inner = readDerNode(items[2].content, 0);
+      if (inner.tag !== 0x30) throw new Error('Invalid PKCS#8 inner RSA key');
+      items = readDerChildren(inner.content);
+    }
+    if (items.length < 9) throw new Error('Unsupported RSA private key structure');
+    const n = derNodeToBigInt(items[1]);
+    const e = derNodeToBigInt(items[2]);
+    const d = derNodeToBigInt(items[3]);
+    const p = derNodeToBigInt(items[4]);
+    const q = derNodeToBigInt(items[5]);
+    const dP = derNodeToBigInt(items[6]);
+    const dQ = derNodeToBigInt(items[7]);
+    const qInv = derNodeToBigInt(items[8]);
+    return {
+      modulusLength: n.toString(2).length,
+      n,
+      e,
+      d,
+      p,
+      q,
+      dP,
+      dQ,
+      qInv,
+    };
+  }
+
+  function parseRsaPublicKey(input) {
+    if (input && typeof input === 'object' && typeof input.n === 'bigint' && typeof input.e === 'bigint') {
+      return input;
+    }
+    const { der } = unwrapPemOrDer(input);
+    const rootNode = readDerNode(der, 0);
+    if (rootNode.tag !== 0x30) throw new Error('Invalid RSA public key DER');
+    let items = readDerChildren(rootNode.content);
+    // SPKI SubjectPublicKeyInfo: AlgorithmIdentifier (SEQ), subjectPublicKey (BIT STRING)
+    if (items.length === 2 && items[0].tag === 0x30 && items[1].tag === 0x03) {
+      const bs = items[1].content;
+      const inner = readDerNode(bs.subarray(1), 0);
+      items = readDerChildren(inner.content);
+    }
+    if (items.length < 2) throw new Error('Unsupported RSA public key structure');
+    const n = derNodeToBigInt(items[0]);
+    const e = derNodeToBigInt(items[1]);
+    return { modulusLength: n.toString(2).length, n, e };
+  }
+
+  function mgf1(hashAlg, seedBytes, maskLen) {
+    const hLen = hashBytes(hashAlg, new Uint8Array(0)).byteLength;
+    const out = new Uint8Array(maskLen);
+    let pos = 0;
+    for (let counter = 0; pos < maskLen; counter++) {
+      const c = new Uint8Array(seedBytes.byteLength + 4);
+      c.set(seedBytes, 0);
+      const off = seedBytes.byteLength;
+      c[off] = (counter >>> 24) & 0xff;
+      c[off + 1] = (counter >>> 16) & 0xff;
+      c[off + 2] = (counter >>> 8) & 0xff;
+      c[off + 3] = counter & 0xff;
+      const digest = hashBytes(hashAlg, c);
+      const take = Math.min(hLen, maskLen - pos);
+      out.set(digest.subarray(0, take), pos);
+      pos += take;
+    }
+    return out;
+  }
+
+  function oaepPad(k, msgBytes, hashAlg = 'sha1', labelBytes = new Uint8Array(0)) {
+    const lHash = hashBytes(hashAlg, labelBytes);
+    const hLen = lHash.byteLength;
+    const maxMsgLen = k - 2 * hLen - 2;
+    if (msgBytes.byteLength > maxMsgLen) {
+      throw new Error('Data too large for RSA-OAEP');
+    }
+    const dbLen = k - hLen - 1;
+    const db = new Uint8Array(dbLen);
+    db.set(lHash, 0);
+    db[dbLen - msgBytes.byteLength - 1] = 0x01;
+    db.set(msgBytes, dbLen - msgBytes.byteLength);
+
+    const seed = csprngBytes(hLen);
+    const dbMask = mgf1(hashAlg, seed, dbLen);
+    for (let i = 0; i < dbLen; i++) db[i] ^= dbMask[i];
+
+    const seedMask = mgf1(hashAlg, db, hLen);
+    const maskedSeed = new Uint8Array(hLen);
+    for (let i = 0; i < hLen; i++) maskedSeed[i] = seed[i] ^ seedMask[i];
+
+    const em = new Uint8Array(k);
+    em[0] = 0x00;
+    em.set(maskedSeed, 1);
+    em.set(db, 1 + hLen);
+    return em;
+  }
+
+  function oaepUnpad(k, em, hashAlg = 'sha1', labelBytes = new Uint8Array(0)) {
+    const lHash = hashBytes(hashAlg, labelBytes);
+    const hLen = lHash.byteLength;
+    if (k < 2 * hLen + 2 || em.byteLength !== k) {
+      throw new Error('RSA-OAEP decryption error');
+    }
+    const y = em[0];
+    const maskedSeed = em.subarray(1, 1 + hLen);
+    const maskedDb = em.subarray(1 + hLen);
+    const seedMask = mgf1(hashAlg, maskedDb, hLen);
+    const seed = new Uint8Array(hLen);
+    for (let i = 0; i < hLen; i++) seed[i] = maskedSeed[i] ^ seedMask[i];
+    const dbMask = mgf1(hashAlg, seed, maskedDb.byteLength);
+    const db = new Uint8Array(maskedDb.byteLength);
+    for (let i = 0; i < maskedDb.byteLength; i++) db[i] = maskedDb[i] ^ dbMask[i];
+
+    let bad = y !== 0 || !ctEq(db.subarray(0, hLen), lHash) ? 1 : 0;
+    let sepIdx = -1;
+    for (let i = hLen; i < db.byteLength; i++) {
+      const b = db[i];
+      if (sepIdx === -1) {
+        if (b === 0x01) {
+          sepIdx = i;
+        } else if (b !== 0x00) {
+          bad = 1;
+        }
+      }
+    }
+    if (bad || sepIdx === -1) {
+      throw new Error('RSA-OAEP decryption error');
+    }
+    return db.slice(sepIdx + 1);
+  }
+
+  function pkcs1v15PadType2(k, msgBytes) {
+    if (msgBytes.byteLength > k - 11) {
+      throw new Error('Data too large for RSA PKCS#1 v1.5');
+    }
+    const psLen = k - msgBytes.byteLength - 3;
+    const em = new Uint8Array(k);
+    em[0] = 0x00;
+    em[1] = 0x02;
+    let filled = 0;
+    while (filled < psLen) {
+      const rnd = csprngBytes(psLen - filled + 8);
+      for (let i = 0; i < rnd.byteLength && filled < psLen; i++) {
+        if (rnd[i] !== 0) em[2 + filled++] = rnd[i];
+      }
+    }
+    em[2 + psLen] = 0x00;
+    em.set(msgBytes, 3 + psLen);
+    return em;
+  }
+
+  function pkcs1v15UnpadType2(em) {
+    if (em.byteLength < 11 || em[0] !== 0x00 || em[1] !== 0x02) {
+      throw new Error('RSA PKCS#1 decryption error');
+    }
+    let sepIdx = -1;
+    for (let i = 2; i < em.byteLength; i++) {
+      if (em[i] === 0x00) {
+        sepIdx = i;
+        break;
+      }
+    }
+    if (sepIdx < 10) {
+      throw new Error('RSA PKCS#1 decryption error');
+    }
+    return em.slice(sepIdx + 1);
+  }
+
+  function encodeRsaKeyComponent(keyObj, encOpts, isPrivate, stringEnc) {
+    const opts = encOpts && typeof encOpts === 'object' ? encOpts : {};
+    const format = String(opts.format || 'pem').toLowerCase();
+    const type = String(opts.type || (isPrivate ? 'pkcs1' : 'spki')).toLowerCase();
+    let der;
+    let pemLabel;
+    if (isPrivate) {
+      if (type === 'pkcs8') {
+        der = encodeRsaPrivatePkcs8Der(keyObj);
+        pemLabel = 'PRIVATE KEY';
+      } else {
+        der = encodeRsaPrivatePkcs1Der(keyObj);
+        pemLabel = 'RSA PRIVATE KEY';
+      }
+    } else if (type === 'pkcs1') {
+      der = encodeRsaPublicPkcs1Der(keyObj);
+      pemLabel = 'RSA PUBLIC KEY';
+    } else {
+      der = encodeRsaPublicSpkiDer(keyObj);
+      pemLabel = 'PUBLIC KEY';
+    }
+    if (format === 'pem') {
+      return wrapPem(pemLabel, der);
+    }
+    if (stringEnc && typeof stringEnc === 'string') {
+      return decodeString(encodeOutput(der, stringEnc), stringEnc) || bytesToBase64(der, false);
+    }
+    return der;
+  }
+
+  let prewarmedRsa2048Key = null;
+  function getFreshRsa2048Key(modulusLength) {
+    const bits = Number(modulusLength) || 2048;
+    if (bits === 2048 && prewarmedRsa2048Key) {
+      const k = prewarmedRsa2048Key;
+      prewarmedRsa2048Key = null;
+      return k;
+    }
+    return generateRsaKeyObject(bits, 65537n);
+  }
+
+  function scheduleRsa2048Prewarm() {
+    try {
+      if (prewarmedRsa2048Key) return;
+      if (typeof setTimeout === 'function') {
+        const t = setTimeout(() => {
+          try {
+            if (!prewarmedRsa2048Key) {
+              prewarmedRsa2048Key = generateRsaKeyObject(2048, 65537n);
+            }
+          } catch {}
+        }, 120);
+        if (t && typeof t.unref === 'function') t.unref();
+      }
+    } catch {}
+  }
+
+  function rsaGenerateKeyPairSync(type, options = {}, encodingMap = null) {
+    if (String(type || 'rsa').toLowerCase() !== 'rsa') {
+      throw new Error('Unsupported key type: ' + type);
+    }
+    const opts = options && typeof options === 'object' ? options : {};
+    const keyObj = getFreshRsa2048Key(opts.modulusLength || 2048);
+    if ((Number(opts.modulusLength) || 2048) === 2048) {
+      scheduleRsa2048Prewarm();
+    }
+    const enc = encodingMap && typeof encodingMap === 'object' ? encodingMap : {};
+    const formatEncoded = (bytesOrPem, encSpec) => {
+      if (typeof bytesOrPem === 'string') return bytesOrPem;
+      if (!encSpec) return bytesOrPem;
+      return bytesOrPem instanceof Uint8Array
+        ? stringEncodeRsaBytes(bytesOrPem, encSpec)
+        : bytesOrPem;
+    };
+    const publicKey = formatEncoded(
+      encodeRsaKeyComponent(keyObj, opts.publicKeyEncoding, false, enc.publicKey),
+      enc.publicKey
+    );
+    const privateKey = formatEncoded(
+      encodeRsaKeyComponent(keyObj, opts.privateKeyEncoding, true, enc.privateKey),
+      enc.privateKey
+    );
+    return { publicKey, privateKey };
+  }
+
+  function stringEncodeRsaBytes(u8, enc) {
+    const norm = String(enc || '').trim().toLowerCase();
+    if (!norm) return u8;
+    if (norm === 'hex') return bytesToHex(u8);
+    if (norm === 'base64') return bytesToBase64(u8, false);
+    if (norm === 'base64url') {
+      return bytesToBase64(u8, false).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    return new TextDecoder().decode(u8);
+  }
+
+  function rsaPublicEncrypt(keyOrOpts, paddingOrBuf, dataOpt, encodingOpt) {
+    let keyArg = keyOrOpts;
+    let padding = RSA_CONSTANTS.RSA_PKCS1_OAEP_PADDING;
+    let oaepHash = 'sha1';
+    let oaepLabel = new Uint8Array(0);
+    let cipherIn;
+    let inEnc;
+    let outEnc;
+
+    if (typeof dataOpt !== 'undefined') {
+      // 4-arg Zalo style: (publicKey, padding, data, { input, output })
+      padding = typeof paddingOrBuf === 'number' ? paddingOrBuf : RSA_CONSTANTS.RSA_PKCS1_PADDING;
+      cipherIn = dataOpt;
+      if (encodingOpt && typeof encodingOpt === 'object') {
+        inEnc = encodingOpt.input;
+        outEnc = encodingOpt.output;
+      }
+    } else {
+      // 2-arg Node style: (keyOrOpts, buffer)
+      if (keyOrOpts && typeof keyOrOpts === 'object' && !(keyOrOpts instanceof Uint8Array)) {
+        padding = typeof keyOrOpts.padding === 'number' ? keyOrOpts.padding : RSA_CONSTANTS.RSA_PKCS1_OAEP_PADDING;
+        oaepHash = keyOrOpts.oaepHash || 'sha1';
+        if (keyOrOpts.oaepLabel) oaepLabel = toU8(keyOrOpts.oaepLabel);
+        keyArg = keyOrOpts.key;
+      }
+      cipherIn = paddingOrBuf;
+    }
+
+    const msgBytes = decodeInput(cipherIn, inEnc);
+    const pub = parseRsaPublicKey(keyArg);
+    const k = Math.ceil(pub.modulusLength / 8);
+    let em;
+    if (padding === RSA_CONSTANTS.RSA_PKCS1_PADDING) {
+      em = pkcs1v15PadType2(k, msgBytes);
+    } else if (padding === RSA_CONSTANTS.RSA_PKCS1_OAEP_PADDING) {
+      em = oaepPad(k, msgBytes, oaepHash, oaepLabel);
+    } else if (padding === RSA_CONSTANTS.RSA_NO_PADDING) {
+      if (msgBytes.byteLength !== k) throw new Error('Invalid RSA_NO_PADDING block length');
+      em = msgBytes;
+    } else {
+      throw new Error('Unsupported RSA padding: ' + padding);
+    }
+    const c = modPow(bytesToBigInt(em), pub.e, pub.n);
+    const out = bigIntToBytes(c, k);
+    return outEnc ? stringEncodeRsaBytes(out, outEnc) : out;
+  }
+
+  function rsaPrivateDecrypt(keyOrOpts, paddingOrBuf, dataOpt, encodingOpt) {
+    let keyArg = keyOrOpts;
+    let padding = RSA_CONSTANTS.RSA_PKCS1_OAEP_PADDING;
+    let oaepHash = 'sha1';
+    let oaepLabel = new Uint8Array(0);
+    let cipherIn;
+    let inEnc;
+    let outEnc;
+
+    if (typeof dataOpt !== 'undefined') {
+      // 4-arg Zalo style: (privateKey, padding, cipherText, { input, output })
+      padding = typeof paddingOrBuf === 'number' ? paddingOrBuf : RSA_CONSTANTS.RSA_PKCS1_PADDING;
+      cipherIn = dataOpt;
+      if (encodingOpt && typeof encodingOpt === 'object') {
+        inEnc = encodingOpt.input;
+        outEnc = encodingOpt.output;
+      }
+    } else {
+      // 2-arg Node style: (keyOrOpts, buffer)
+      if (keyOrOpts && typeof keyOrOpts === 'object' && !(keyOrOpts instanceof Uint8Array)) {
+        padding = typeof keyOrOpts.padding === 'number' ? keyOrOpts.padding : RSA_CONSTANTS.RSA_PKCS1_OAEP_PADDING;
+        oaepHash = keyOrOpts.oaepHash || 'sha1';
+        if (keyOrOpts.oaepLabel) oaepLabel = toU8(keyOrOpts.oaepLabel);
+        keyArg = keyOrOpts.key;
+      }
+      cipherIn = paddingOrBuf;
+    }
+
+    const ctBytes = decodeInput(cipherIn, inEnc);
+    const priv = parseRsaPrivateKey(keyArg);
+    const k = Math.ceil(priv.modulusLength / 8);
+    if (ctBytes.byteLength !== k) {
+      throw new Error('Invalid ciphertext length for RSA decryption');
+    }
+    const c = bytesToBigInt(ctBytes);
+    if (c >= priv.n) throw new Error('Ciphertext out of range');
+    // Fast CRT exponentiation: m1 = c^dP mod p, m2 = c^dQ mod q
+    const m1 = modPow(c % priv.p, priv.dP, priv.p);
+    const m2 = modPow(c % priv.q, priv.dQ, priv.q);
+    const diff = ((m1 - m2) % priv.p + priv.p) % priv.p;
+    const h = (priv.qInv * diff) % priv.p;
+    const m = m2 + h * priv.q;
+    const em = bigIntToBytes(m, k);
+
+    let pt;
+    if (padding === RSA_CONSTANTS.RSA_PKCS1_PADDING) {
+      pt = pkcs1v15UnpadType2(em);
+    } else if (padding === RSA_CONSTANTS.RSA_PKCS1_OAEP_PADDING) {
+      pt = oaepUnpad(k, em, oaepHash, oaepLabel);
+    } else if (padding === RSA_CONSTANTS.RSA_NO_PADDING) {
+      pt = em;
+    } else {
+      throw new Error('Unsupported RSA padding: ' + padding);
+    }
+    return outEnc ? stringEncodeRsaBytes(pt, outEnc) : pt;
+  }
+
+  function normSubtleHashName(alg) {
+    const raw =
+      typeof alg === 'string'
+        ? alg
+        : alg && typeof alg.name === 'string'
+          ? alg.name
+          : 'SHA-256';
+    const clean = raw.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (clean === 'SHA1') return 'sha1';
+    if (clean === 'SHA256') return 'sha256';
+    if (clean === 'SHA384') return 'sha384';
+    if (clean === 'SHA512') return 'sha512';
+    throw new Error('Unsupported digest algorithm: ' + raw);
+  }
+
+  function webCryptoHashLabel(short) {
+    if (short === 'sha1') return 'SHA-1';
+    if (short === 'sha256') return 'SHA-256';
+    if (short === 'sha384') return 'SHA-384';
+    if (short === 'sha512') return 'SHA-512';
+    return short.toUpperCase();
+  }
+
+  function toArrayBuffer(u8) {
+    const b = toU8(u8);
+    return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  }
+
+  function b64UrlToU8(s) {
+    const std = String(s || '').replace(/-/g, '+').replace(/_/g, '/');
+    return decodeBase64Forgiving(std);
+  }
+
+  function u8ToB64Url(u8) {
+    return bytesToBase64(u8, false).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function aesCtrWebCrypto(bits, keyBytes, counter16, counterBitsLength, inputBytes) {
+    const iv = cloneU8(toU8(counter16));
+    if (iv.byteLength !== 16) throw new Error('AES-CTR counter must be 16 bytes');
+    const lenBits = Number(counterBitsLength);
+    if (!Number.isInteger(lenBits) || lenBits < 1 || lenBits > 128) {
+      throw new Error('Invalid AES-CTR counter length: ' + counterBitsLength);
+    }
+    const aes = new AesCipher(bits, keyBytes);
+    const input = toU8(inputBytes);
+    const out = new Uint8Array(input.byteLength);
+    const mask = (1n << BigInt(lenBits)) - 1n;
+    const invMask = ((1n << 128n) - 1n) ^ mask;
+    let full = bytesToBigInt(iv);
+    const prefix = full & invMask;
+    let ctrVal = full & mask;
+    const block = new Uint8Array(16);
+    const ks = new Uint8Array(16);
+    for (let off = 0; off < input.byteLength; off += 16) {
+      const curBig = prefix | ctrVal;
+      block.set(bigIntToBytes(curBig, 16), 0);
+      aes.encryptBlock(block, ks);
+      const take = Math.min(16, input.byteLength - off);
+      for (let i = 0; i < take; i++) {
+        out[off + i] = input[off + i] ^ ks[i];
+      }
+      ctrVal = (ctrVal + 1n) & mask;
+    }
+    return out;
+  }
+
+  function hkdfDeriveBytes(hashShort, ikm, salt, info, outByteLen) {
+    const hashLen = hashBytes(hashShort, new Uint8Array(0)).byteLength;
+    const saltBytes = salt && salt.byteLength > 0 ? salt : new Uint8Array(hashLen);
+    const prk = hmacBytes(hashShort, saltBytes, ikm);
+    const infoBytes = info || new Uint8Array(0);
+    const n = Math.ceil(outByteLen / hashLen);
+    if (n > 255) throw new Error('HKDF output length too large');
+    const out = new Uint8Array(outByteLen);
+    let t = new Uint8Array(0);
+    let pos = 0;
+    for (let i = 1; i <= n; i++) {
+      const msg = new Uint8Array(t.byteLength + infoBytes.byteLength + 1);
+      msg.set(t, 0);
+      msg.set(infoBytes, t.byteLength);
+      msg[t.byteLength + infoBytes.byteLength] = i;
+      t = hmacBytes(hashShort, prk, msg);
+      const take = Math.min(hashLen, outByteLen - pos);
+      out.set(t.subarray(0, take), pos);
+      pos += take;
+    }
+    return out;
+  }
+
+  function pbkdf2DeriveBytes(hashShort, passwordBytes, saltBytes, iterations, outByteLen) {
+    const hashLen = hashBytes(hashShort, new Uint8Array(0)).byteLength;
+    const blocks = Math.ceil(outByteLen / hashLen);
+    const out = new Uint8Array(outByteLen);
+    const saltBlock = new Uint8Array(saltBytes.byteLength + 4);
+    saltBlock.set(saltBytes, 0);
+    let pos = 0;
+    for (let b = 1; b <= blocks; b++) {
+      const off = saltBytes.byteLength;
+      saltBlock[off] = (b >>> 24) & 0xff;
+      saltBlock[off + 1] = (b >>> 16) & 0xff;
+      saltBlock[off + 2] = (b >>> 8) & 0xff;
+      saltBlock[off + 3] = b & 0xff;
+      let u = hmacBytes(hashShort, passwordBytes, saltBlock);
+      const acc = cloneU8(u);
+      for (let it = 1; it < iterations; it++) {
+        u = hmacBytes(hashShort, passwordBytes, u);
+        for (let k = 0; k < hashLen; k++) acc[k] ^= u[k];
+      }
+      const take = Math.min(hashLen, outByteLen - pos);
+      out.set(acc.subarray(0, take), pos);
+      pos += take;
+    }
+    return out;
+  }
+
+  function createSubtleCryptoPolyfill() {
+    const normAlgObj = (alg) =>
+      typeof alg === 'string' ? { name: alg } : Object.assign({}, alg || {});
+
+    const buildCryptoKey = (type, extractable, algorithm, usages, raw, rsa = null) => ({
+      type,
+      extractable: Boolean(extractable),
+      algorithm,
+      usages: Array.isArray(usages) ? usages.slice() : [],
+      __raw: raw || null,
+      __rsa: rsa || null,
+    });
+
+    return {
+      async digest(algorithm, data) {
+        const hashShort = normSubtleHashName(algorithm);
+        return toArrayBuffer(hashBytes(hashShort, toU8(data)));
+      },
+
+      async importKey(format, keyData, algorithm, extractable, keyUsages) {
+        const fmt = String(format || '').toLowerCase();
+        const alg = normAlgObj(algorithm);
+        const algName = String(alg.name || '').toUpperCase();
+
+        if (algName === 'RSA-OAEP') {
+          const hashShort = normSubtleHashName(alg.hash || 'SHA-256');
+          const keyAlg = {
+            name: 'RSA-OAEP',
+            modulusLength: 2048,
+            publicExponent: Uint8Array.of(1, 0, 1),
+            hash: { name: webCryptoHashLabel(hashShort) },
+          };
+          if (fmt === 'spki') {
+            const rsa = parseRsaPublicKey(toU8(keyData));
+            keyAlg.modulusLength = rsa.modulusLength;
+            return buildCryptoKey('public', extractable, keyAlg, keyUsages, cloneU8(toU8(keyData)), rsa);
+          }
+          if (fmt === 'pkcs8') {
+            const rsa = parseRsaPrivateKey(toU8(keyData));
+            keyAlg.modulusLength = rsa.modulusLength;
+            return buildCryptoKey('private', extractable, keyAlg, keyUsages, cloneU8(toU8(keyData)), rsa);
+          }
+          if (fmt === 'jwk' && keyData && typeof keyData === 'object') {
+            const n = bytesToBigInt(b64UrlToU8(keyData.n));
+            const e = bytesToBigInt(b64UrlToU8(keyData.e));
+            keyAlg.modulusLength = n.toString(2).length;
+            if (keyData.d) {
+              const p = bytesToBigInt(b64UrlToU8(keyData.p));
+              const q = bytesToBigInt(b64UrlToU8(keyData.q));
+              const rsa = {
+                modulusLength: keyAlg.modulusLength,
+                n,
+                e,
+                d: bytesToBigInt(b64UrlToU8(keyData.d)),
+                p,
+                q,
+                dP: bytesToBigInt(b64UrlToU8(keyData.dp)),
+                dQ: bytesToBigInt(b64UrlToU8(keyData.dq)),
+                qInv: bytesToBigInt(b64UrlToU8(keyData.qi)),
+              };
+              return buildCryptoKey('private', extractable, keyAlg, keyUsages, null, rsa);
+            }
+            const rsa = { modulusLength: keyAlg.modulusLength, n, e };
+            return buildCryptoKey('public', extractable, keyAlg, keyUsages, null, rsa);
+          }
+          throw new Error('Unsupported format for RSA-OAEP importKey: ' + format);
+        }
+
+        let rawBytes;
+        if (fmt === 'raw') {
+          rawBytes = cloneU8(toU8(keyData));
+        } else if (fmt === 'jwk' && keyData && typeof keyData === 'object' && keyData.k) {
+          rawBytes = b64UrlToU8(keyData.k);
+        } else {
+          throw new Error('Unsupported key format: ' + format);
+        }
+
+        let keyAlg;
+        if (algName === 'AES-GCM' || algName === 'AES-CBC' || algName === 'AES-CTR') {
+          keyAlg = { name: algName, length: rawBytes.byteLength * 8 };
+        } else if (algName === 'HMAC') {
+          const hashShort = normSubtleHashName(alg.hash || 'SHA-256');
+          keyAlg = {
+            name: 'HMAC',
+            hash: { name: webCryptoHashLabel(hashShort) },
+            length: rawBytes.byteLength * 8,
+          };
+        } else if (algName === 'PBKDF2' || algName === 'HKDF') {
+          keyAlg = { name: algName };
+        } else {
+          throw new Error('Unsupported algorithm in importKey: ' + algName);
+        }
+
+        return buildCryptoKey('secret', extractable, keyAlg, keyUsages, rawBytes);
+      },
+
+      async exportKey(format, key) {
+        if (!key || !key.extractable) {
+          throw new Error('Key is not extractable');
+        }
+        const fmt = String(format || '').toLowerCase();
+        if (fmt === 'raw') {
+          if (!key.__raw) throw new Error('Key cannot be exported as raw');
+          return toArrayBuffer(key.__raw);
+        }
+        if (fmt === 'spki' && key.__rsa) {
+          return toArrayBuffer(encodeRsaPublicSpkiDer(key.__rsa));
+        }
+        if (fmt === 'pkcs8' && key.__rsa && key.__rsa.d) {
+          return toArrayBuffer(encodeRsaPrivatePkcs8Der(key.__rsa));
+        }
+        if (fmt === 'jwk') {
+          if (key.__raw) {
+            return {
+              kty: 'oct',
+              k: u8ToB64Url(key.__raw),
+              ext: true,
+              key_ops: key.usages,
+            };
+          }
+        }
+        throw new Error('Unsupported exportKey format: ' + format);
+      },
+
+      async generateKey(algorithm, extractable, keyUsages) {
+        const alg = normAlgObj(algorithm);
+        const algName = String(alg.name || '').toUpperCase();
+        if (algName === 'AES-GCM' || algName === 'AES-CBC' || algName === 'AES-CTR') {
+          const bits = Number(alg.length) || 256;
+          if (bits !== 128 && bits !== 192 && bits !== 256) {
+            throw new Error('Unsupported AES key length: ' + bits);
+          }
+          const raw = csprngBytes(bits >>> 3);
+          return buildCryptoKey('secret', extractable, { name: algName, length: bits }, keyUsages, raw);
+        }
+        if (algName === 'HMAC') {
+          const hashShort = normSubtleHashName(alg.hash || 'SHA-256');
+          const defaultBits = hashShort === 'sha384' || hashShort === 'sha512' ? 1024 : 512;
+          const bits = Number(alg.length) || defaultBits;
+          const raw = csprngBytes(Math.ceil(bits / 8));
+          return buildCryptoKey(
+            'secret',
+            extractable,
+            { name: 'HMAC', hash: { name: webCryptoHashLabel(hashShort) }, length: raw.byteLength * 8 },
+            keyUsages,
+            raw
+          );
+        }
+        if (algName === 'RSA-OAEP') {
+          const hashShort = normSubtleHashName(alg.hash || 'SHA-256');
+          const bits = Number(alg.modulusLength) || 2048;
+          const exp = alg.publicExponent ? bytesToBigInt(toU8(alg.publicExponent)) : 65537n;
+          const rsa = bits === 2048 && exp === 65537n ? getFreshRsa2048Key(2048) : generateRsaKeyObject(bits, exp);
+          if (bits === 2048) scheduleRsa2048Prewarm();
+          const keyAlg = {
+            name: 'RSA-OAEP',
+            modulusLength: rsa.modulusLength,
+            publicExponent: bigIntToBytes(rsa.e),
+            hash: { name: webCryptoHashLabel(hashShort) },
+          };
+          return {
+            publicKey: buildCryptoKey('public', true, keyAlg, keyUsages, encodeRsaPublicSpkiDer(rsa), rsa),
+            privateKey: buildCryptoKey('private', extractable, keyAlg, keyUsages, encodeRsaPrivatePkcs8Der(rsa), rsa),
+          };
+        }
+        throw new Error('Unsupported algorithm in generateKey: ' + algName);
+      },
+
+      async encrypt(algorithm, key, data) {
+        const alg = normAlgObj(algorithm);
+        const algName = String(alg.name || key.algorithm.name || '').toUpperCase();
+        const pt = toU8(data);
+        if (algName === 'AES-GCM') {
+          const iv = toU8(alg.iv);
+          const aad = alg.additionalData ? toU8(alg.additionalData) : new Uint8Array(0);
+          const tagBits = typeof alg.tagLength === 'number' ? alg.tagLength : 128;
+          const tagBytes = tagBits >>> 3;
+          const { ciphertext, tag } = gcmEncryptRaw(key.__raw.byteLength * 8, key.__raw, iv, aad, pt);
+          return toArrayBuffer(concatU8([ciphertext, tag.subarray(0, tagBytes)]));
+        }
+        if (algName === 'AES-CBC') {
+          const iv = toU8(alg.iv);
+          const sess = new CipherSession(true, `aes-${key.__raw.byteLength * 8}-cbc`, key.__raw, iv);
+          return toArrayBuffer(concatU8([sess.update(pt), sess.finish()]));
+        }
+        if (algName === 'AES-CTR') {
+          return toArrayBuffer(
+            aesCtrWebCrypto(key.__raw.byteLength * 8, key.__raw, alg.counter, alg.length, pt)
+          );
+        }
+        if (algName === 'RSA-OAEP') {
+          const hashShort = normSubtleHashName(key.algorithm.hash || 'SHA-256');
+          const label = alg.label ? toU8(alg.label) : new Uint8Array(0);
+          return toArrayBuffer(
+            rsaPublicEncrypt(
+              { key: key.__rsa, padding: RSA_CONSTANTS.RSA_PKCS1_OAEP_PADDING, oaepHash: hashShort, oaepLabel: label },
+              pt
+            )
+          );
+        }
+        throw new Error('Unsupported encrypt algorithm: ' + algName);
+      },
+
+      async decrypt(algorithm, key, data) {
+        const alg = normAlgObj(algorithm);
+        const algName = String(alg.name || key.algorithm.name || '').toUpperCase();
+        const ctAll = toU8(data);
+        if (algName === 'AES-GCM') {
+          const iv = toU8(alg.iv);
+          const aad = alg.additionalData ? toU8(alg.additionalData) : new Uint8Array(0);
+          const tagBits = typeof alg.tagLength === 'number' ? alg.tagLength : 128;
+          const tagBytes = tagBits >>> 3;
+          if (ctAll.byteLength < tagBytes) throw new Error('Invalid AES-GCM ciphertext');
+          const ct = ctAll.subarray(0, ctAll.byteLength - tagBytes);
+          const tag = ctAll.subarray(ctAll.byteLength - tagBytes);
+          const aes = new AesCipher(key.__raw.byteLength * 8, key.__raw);
+          const h = aes.encryptBlock(new Uint8Array(16), new Uint8Array(16));
+          const j0 = gcmDeriveJ0(h, iv);
+          const expectedFull = gcmComputeTag(aes, h, j0, aad, ct);
+          if (!ctEq(expectedFull.subarray(0, tagBytes), tag)) {
+            throw new Error('The operation failed for an operation-specific reason');
+          }
+          const icb = cloneU8(j0);
+          inc32BE(icb);
+          return toArrayBuffer(gcmGctr(aes, icb, ct));
+        }
+        if (algName === 'AES-CBC') {
+          const iv = toU8(alg.iv);
+          const sess = new CipherSession(false, `aes-${key.__raw.byteLength * 8}-cbc`, key.__raw, iv);
+          return toArrayBuffer(concatU8([sess.update(ctAll), sess.finish()]));
+        }
+        if (algName === 'AES-CTR') {
+          return toArrayBuffer(
+            aesCtrWebCrypto(key.__raw.byteLength * 8, key.__raw, alg.counter, alg.length, ctAll)
+          );
+        }
+        if (algName === 'RSA-OAEP') {
+          const hashShort = normSubtleHashName(key.algorithm.hash || 'SHA-256');
+          const label = alg.label ? toU8(alg.label) : new Uint8Array(0);
+          return toArrayBuffer(
+            rsaPrivateDecrypt(
+              { key: key.__rsa, padding: RSA_CONSTANTS.RSA_PKCS1_OAEP_PADDING, oaepHash: hashShort, oaepLabel: label },
+              ctAll
+            )
+          );
+        }
+        throw new Error('Unsupported decrypt algorithm: ' + algName);
+      },
+
+      async sign(_algorithm, key, data) {
+        const hashShort = normSubtleHashName(key.algorithm.hash || 'SHA-256');
+        return toArrayBuffer(hmacBytes(hashShort, key.__raw, toU8(data)));
+      },
+
+      async verify(_algorithm, key, signature, data) {
+        const hashShort = normSubtleHashName(key.algorithm.hash || 'SHA-256');
+        const expected = hmacBytes(hashShort, key.__raw, toU8(data));
+        return ctEq(expected, toU8(signature));
+      },
+
+      async deriveBits(algorithm, baseKey, length) {
+        const alg = normAlgObj(algorithm);
+        const algName = String(alg.name || '').toUpperCase();
+        const byteLen = Number(length) >>> 3;
+        if (algName === 'PBKDF2') {
+          const hashShort = normSubtleHashName(alg.hash || 'SHA-256');
+          const salt = alg.salt ? toU8(alg.salt) : new Uint8Array(0);
+          const iterations = Number(alg.iterations) || 1;
+          return toArrayBuffer(pbkdf2DeriveBytes(hashShort, baseKey.__raw, salt, iterations, byteLen));
+        }
+        if (algName === 'HKDF') {
+          const hashShort = normSubtleHashName(alg.hash || 'SHA-256');
+          const salt = alg.salt ? toU8(alg.salt) : new Uint8Array(0);
+          const info = alg.info ? toU8(alg.info) : new Uint8Array(0);
+          return toArrayBuffer(hkdfDeriveBytes(hashShort, baseKey.__raw, salt, info, byteLen));
+        }
+        throw new Error('Unsupported deriveBits algorithm: ' + algName);
+      },
+
+      async deriveKey(algorithm, baseKey, derivedKeyType, extractable, keyUsages) {
+        const dAlg = normAlgObj(derivedKeyType);
+        const bits = Number(dAlg.length) || 256;
+        const derivedBuf = await this.deriveBits(algorithm, baseKey, bits);
+        return this.importKey('raw', derivedBuf, dAlg, extractable, keyUsages);
+      },
+    };
+  }
+
+  function installSubtleCryptoPolyfill(targetScope) {
+    try {
+      const c = targetScope && targetScope.crypto;
+      if (!c || c.subtle) return false;
+      const poly = createSubtleCryptoPolyfill();
+      Object.defineProperty(c, 'subtle', {
+        value: poly,
+        configurable: true,
+        enumerable: true,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // ==========================================================================
+  // 11. Browser-Local ZDB4.0 / XZ-LZMA2 / BinNet / Read-Only SQLite3 Reader
+  // ==========================================================================
+
+  // Pure-JS XZ + LZMA2 stream decompressor (supports ZDB4.0 `.xz` payloads + trailing AES padding)
+  const LZMA_NUM_STATES = 12;
+  const LZMA_NUM_POS_STATES_MAX = 16;
+  const LZMA_LEN_TO_POS_STATES = 4;
+  const LZMA_ALIGN_BITS = 4;
+  const LZMA_START_POS_MODEL_INDEX = 4;
+  const LZMA_END_POS_MODEL_INDEX = 14;
+  const LZMA_NUM_FULL_DISTANCES = 128;
+  const LZMA_MATCH_MIN_LEN = 2;
+
+  function lzmaInitProbs(arr) {
+    arr.fill(1024);
+  }
+
+  class LzmaBitTree {
+    constructor(bits) {
+      this.bits = bits;
+      this.probs = new Uint16Array(1 << bits);
+      lzmaInitProbs(this.probs);
+    }
+    reset() {
+      lzmaInitProbs(this.probs);
+    }
+    decode(rc) {
+      let m = 1;
+      for (let i = 0; i < this.bits; i++) {
+        m = (m << 1) | rc.decodeBit(this.probs, m);
+      }
+      return m - (1 << this.bits);
+    }
+    reverseDecode(rc) {
+      let m = 1;
+      let sym = 0;
+      for (let i = 0; i < this.bits; i++) {
+        const bit = rc.decodeBit(this.probs, m);
+        m = (m << 1) | bit;
+        sym |= bit << i;
+      }
+      return sym;
+    }
+  }
+
+  function lzmaReverseDecodeAt(probs, start, rc, bits) {
+    let m = 1;
+    let sym = 0;
+    for (let i = 0; i < bits; i++) {
+      const bit = rc.decodeBit(probs, start + m);
+      m = (m << 1) | bit;
+      sym |= bit << i;
+    }
+    return sym;
+  }
+
+  class LzmaLenDecoder {
+    constructor() {
+      this.choice = new Uint16Array(2);
+      this.low = Array.from({ length: LZMA_NUM_POS_STATES_MAX }, () => new LzmaBitTree(3));
+      this.mid = Array.from({ length: LZMA_NUM_POS_STATES_MAX }, () => new LzmaBitTree(3));
+      this.high = new LzmaBitTree(8);
+      this.reset();
+    }
+    reset() {
+      lzmaInitProbs(this.choice);
+      for (let i = 0; i < LZMA_NUM_POS_STATES_MAX; i++) {
+        this.low[i].reset();
+        this.mid[i].reset();
+      }
+      this.high.reset();
+    }
+    decode(rc, posState) {
+      if (rc.decodeBit(this.choice, 0) === 0) {
+        return this.low[posState].decode(rc);
+      }
+      if (rc.decodeBit(this.choice, 1) === 0) {
+        return 8 + this.mid[posState].decode(rc);
+      }
+      return 16 + this.high.decode(rc);
+    }
+  }
+
+  class LzmaRangeDecoder {
+    constructor(buf, start, end) {
+      this.buf = buf;
+      this.pos = start;
+      this.end = end;
+      this.range = 0xffffffff;
+      this.code = 0;
+      if (end - start < 5 || buf[start] !== 0) {
+        throw new Error('Invalid LZMA range stream header');
+      }
+      this.pos = start + 1;
+      for (let i = 0; i < 4; i++) {
+        this.code = ((this.code << 8) | this.buf[this.pos++]) >>> 0;
+      }
+    }
+    decodeBit(probs, idx) {
+      const prob = probs[idx];
+      const bound = (this.range >>> 11) * prob;
+      let bit;
+      if (this.code < bound) {
+        this.range = bound >>> 0;
+        probs[idx] = (prob + ((2048 - prob) >>> 5)) & 0xffff;
+        bit = 0;
+      } else {
+        this.range = (this.range - bound) >>> 0;
+        this.code = (this.code - bound) >>> 0;
+        probs[idx] = (prob - (prob >>> 5)) & 0xffff;
+        bit = 1;
+      }
+      if (this.range < 0x01000000) {
+        this.range = (this.range << 8) >>> 0;
+        const b = this.pos < this.end ? this.buf[this.pos++] : 0;
+        this.code = ((this.code << 8) | b) >>> 0;
+      }
+      return bit;
+    }
+    decodeDirectBits(numBits) {
+      let res = 0;
+      for (let i = numBits; i > 0; i--) {
+        this.range = (this.range >>> 1) >>> 0;
+        const t = ((this.code - this.range) >>> 31) & 1;
+        // If code >= range (t === 0), subtract range and set bit 1
+        if (t === 0) {
+          this.code = (this.code - this.range) >>> 0;
+        }
+        res = (res << 1) | (1 - t);
+        if (this.range < 0x01000000) {
+          this.range = (this.range << 8) >>> 0;
+          const b = this.pos < this.end ? this.buf[this.pos++] : 0;
+          this.code = ((this.code << 8) | b) >>> 0;
+        }
+      }
+      return res >>> 0;
+    }
+  }
+
+  class Lzma2Decoder {
+    constructor(dictSize) {
+      this.dictCap = Math.max(4096, Math.min(dictSize || 8 * 1024 * 1024, 128 * 1024 * 1024));
+      this.outChunks = [];
+      this.totalOut = 0;
+      this.lc = 3;
+      this.lp = 0;
+      this.pb = 2;
+      this.state = 0;
+      this.rep0 = 0;
+      this.rep1 = 0;
+      this.rep2 = 0;
+      this.rep3 = 0;
+      this.isMatch = new Uint16Array(LZMA_NUM_STATES << 4);
+      this.isRep = new Uint16Array(LZMA_NUM_STATES);
+      this.isRepG0 = new Uint16Array(LZMA_NUM_STATES);
+      this.isRepG1 = new Uint16Array(LZMA_NUM_STATES);
+      this.isRepG2 = new Uint16Array(LZMA_NUM_STATES);
+      this.isRep0Long = new Uint16Array(LZMA_NUM_STATES << 4);
+      this.posSlotDecoders = Array.from({ length: LZMA_LEN_TO_POS_STATES }, () => new LzmaBitTree(6));
+      this.posDecoders = new Uint16Array(LZMA_NUM_FULL_DISTANCES - LZMA_END_POS_MODEL_INDEX + 16);
+      this.posAlignDecoder = new LzmaBitTree(LZMA_ALIGN_BITS);
+      this.lenDecoder = new LzmaLenDecoder();
+      this.repLenDecoder = new LzmaLenDecoder();
+      this.litProbs = null;
+      this.dictResetAt = 0;
+      // Linear output accumulator simplifies sliding lookback cleanly
+      this.buf = new Uint8Array(65536);
+      this.len = 0;
+    }
+    _ensureCap(add) {
+      const need = this.len + add;
+      if (need <= this.buf.byteLength) return;
+      let nextCap = this.buf.byteLength * 2;
+      while (nextCap < need) nextCap *= 2;
+      const nb = new Uint8Array(nextCap);
+      nb.set(this.buf.subarray(0, this.len), 0);
+      this.buf = nb;
+    }
+    _resetDict() {
+      this.dictResetAt = this.len;
+    }
+    _resetState() {
+      this.state = 0;
+      this.rep0 = 0;
+      this.rep1 = 0;
+      this.rep2 = 0;
+      this.rep3 = 0;
+      lzmaInitProbs(this.isMatch);
+      lzmaInitProbs(this.isRep);
+      lzmaInitProbs(this.isRepG0);
+      lzmaInitProbs(this.isRepG1);
+      lzmaInitProbs(this.isRepG2);
+      lzmaInitProbs(this.isRep0Long);
+      lzmaInitProbs(this.posDecoders);
+      this.posAlignDecoder.reset();
+      for (let i = 0; i < LZMA_LEN_TO_POS_STATES; i++) this.posSlotDecoders[i].reset();
+      this.lenDecoder.reset();
+      this.repLenDecoder.reset();
+      if (this.litProbs) lzmaInitProbs(this.litProbs);
+    }
+    _setProps(propsByte) {
+      if (propsByte >= 225) throw new Error('Invalid LZMA2 properties byte');
+      const lc = propsByte % 9;
+      const rem = Math.floor(propsByte / 9);
+      const lp = rem % 5;
+      const pb = Math.floor(rem / 5);
+      if (lc + lp > 4 && propsByte > 224) throw new Error('Invalid LZMA lc/lp');
+      this.lc = lc;
+      this.lp = lp;
+      this.pb = pb;
+      this.litProbs = new Uint16Array(0x300 << (lc + lp));
+      lzmaInitProbs(this.litProbs);
+    }
+    decodeChunkRaw(bytes) {
+      this._ensureCap(bytes.byteLength);
+      this.buf.set(bytes, this.len);
+      this.len += bytes.byteLength;
+    }
+    decodeChunkLzma(src, compStart, compEnd, uncompSize) {
+      if (!this.litProbs) this._setProps(0x5d);
+      this._ensureCap(uncompSize);
+      const rc = new LzmaRangeDecoder(src, compStart, compEnd);
+      const posMask = (1 << this.pb) - 1;
+      const lpMask = (1 << this.lp) - 1;
+      const lcShift = 8 - this.lc;
+      const targetEnd = this.len + uncompSize;
+
+      while (this.len < targetEnd) {
+        const pos = this.len - this.dictResetAt;
+        const posState = pos & posMask;
+        const stIdx = (this.state << 4) + posState;
+
+        if (rc.decodeBit(this.isMatch, stIdx) === 0) {
+          const prevByte = pos > 0 ? this.buf[this.len - 1] : 0;
+          const litIdx = ((pos & lpMask) << this.lc) + (prevByte >>> lcShift);
+          const litBase = litIdx * 0x300;
+          let sym = 1;
+          if (this.state >= 7) {
+            const matchPos = this.len - this.rep0 - 1;
+            let matchByte = matchPos >= this.dictResetAt ? this.buf[matchPos] : 0;
+            do {
+              const matchBit = (matchByte >>> 7) & 1;
+              matchByte = (matchByte << 1) & 0xff;
+              const bit = rc.decodeBit(this.litProbs, litBase + ((1 + matchBit) << 8) + sym);
+              sym = (sym << 1) | bit;
+              if (matchBit !== bit) {
+                while (sym < 0x100) {
+                  sym = (sym << 1) | rc.decodeBit(this.litProbs, litBase + sym);
+                }
+                break;
+              }
+            } while (sym < 0x100);
+          } else {
+            while (sym < 0x100) {
+              sym = (sym << 1) | rc.decodeBit(this.litProbs, litBase + sym);
+            }
+          }
+          this.buf[this.len++] = sym & 0xff;
+          if (this.state < 4) this.state = 0;
+          else if (this.state < 10) this.state -= 3;
+          else this.state -= 6;
+        } else {
+          let matchLen;
+          if (rc.decodeBit(this.isRep, this.state) === 1) {
+            if (rc.decodeBit(this.isRepG0, this.state) === 0) {
+              if (rc.decodeBit(this.isRep0Long, stIdx) === 0) {
+                this.state = this.state < 7 ? 9 : 11;
+                const copyFrom = this.len - this.rep0 - 1;
+                if (copyFrom < this.dictResetAt) throw new Error('LZMA distance out of bounds');
+                this.buf[this.len++] = this.buf[copyFrom];
+                continue;
+              }
+            } else {
+              let dist;
+              if (rc.decodeBit(this.isRepG1, this.state) === 0) {
+                dist = this.rep1;
+              } else {
+                if (rc.decodeBit(this.isRepG2, this.state) === 0) {
+                  dist = this.rep2;
+                } else {
+                  dist = this.rep3;
+                  this.rep3 = this.rep2;
+                }
+                this.rep2 = this.rep1;
+              }
+              this.rep1 = this.rep0;
+              this.rep0 = dist;
+            }
+            matchLen = this.repLenDecoder.decode(rc, posState) + LZMA_MATCH_MIN_LEN;
+            this.state = this.state < 7 ? 8 : 11;
+          } else {
+            this.rep3 = this.rep2;
+            this.rep2 = this.rep1;
+            this.rep1 = this.rep0;
+            matchLen = this.lenDecoder.decode(rc, posState) + LZMA_MATCH_MIN_LEN;
+            this.state = this.state < 7 ? 7 : 10;
+            const lenToPos = Math.min(matchLen - LZMA_MATCH_MIN_LEN, LZMA_LEN_TO_POS_STATES - 1);
+            const posSlot = this.posSlotDecoders[lenToPos].decode(rc);
+            if (posSlot < LZMA_START_POS_MODEL_INDEX) {
+              this.rep0 = posSlot;
+            } else {
+              const numDirectBits = (posSlot >>> 1) - 1;
+              let dist = (2 | (posSlot & 1)) << numDirectBits;
+              if (posSlot < LZMA_END_POS_MODEL_INDEX) {
+                const start = dist - posSlot;
+                dist += lzmaReverseDecodeAt(this.posDecoders, start, rc, numDirectBits);
+              } else {
+                dist += rc.decodeDirectBits(numDirectBits - LZMA_ALIGN_BITS) << LZMA_ALIGN_BITS;
+                dist += this.posAlignDecoder.reverseDecode(rc);
+              }
+              this.rep0 = dist >>> 0;
+            }
+          }
+          let copySrc = this.len - this.rep0 - 1;
+          if (copySrc < this.dictResetAt) throw new Error('LZMA match distance exceeds dictionary');
+          for (let i = 0; i < matchLen && this.len < targetEnd; i++) {
+            this.buf[this.len++] = this.buf[copySrc++];
+          }
+        }
+      }
+    }
+    finish() {
+      return this.buf.subarray(0, this.len);
+    }
+  }
+
+  function readXzVli(buf, state) {
+    let num = 0n;
+    let shift = 0n;
+    while (state.pos < buf.byteLength) {
+      const b = buf[state.pos++];
+      num |= BigInt(b & 0x7f) << shift;
+      if ((b & 0x80) === 0) return Number(num);
+      shift += 7n;
+      if (shift > 63n) throw new Error('Invalid XZ varint');
+    }
+    throw new Error('Truncated XZ varint');
+  }
+
+  function decompressXzAllowAesTail(xzInput) {
+    const buf = toU8(xzInput);
+    if (
+      buf.byteLength < 24 ||
+      buf[0] !== 0xfd ||
+      buf[1] !== 0x37 ||
+      buf[2] !== 0x7a ||
+      buf[3] !== 0x58 ||
+      buf[4] !== 0x5a ||
+      buf[5] !== 0x00
+    ) {
+      throw new Error('Invalid XZ stream header');
+    }
+    const checkType = buf[7] & 0x0f;
+    const checkSize =
+      checkType === 0 ? 0 : checkType <= 3 ? 4 : checkType <= 6 ? 8 : checkType <= 9 ? 16 : 32;
+    const outParts = [];
+    let p = 12;
+    while (p < buf.byteLength) {
+      const hdrSizeByte = buf[p];
+      if (hdrSizeByte === 0x00) {
+        break; // Reached XZ Index (ignoring trailing AES block padding)
+      }
+      const hdrSize = (hdrSizeByte + 1) * 4;
+      if (p + hdrSize > buf.byteLength) throw new Error('Truncated XZ block header');
+      const blockFlags = buf[p + 1];
+      const numFilters = (blockFlags & 0x03) + 1;
+      const hasCompSize = (blockFlags & 0x40) !== 0;
+      const hasUncompSize = (blockFlags & 0x80) !== 0;
+      const st = { pos: p + 2 };
+      if (hasCompSize) readXzVli(buf, st);
+      if (hasUncompSize) readXzVli(buf, st);
+      let dictSize = 8 * 1024 * 1024;
+      for (let f = 0; f < numFilters; f++) {
+        const fid = readXzVli(buf, st);
+        const propsLen = readXzVli(buf, st);
+        const props = buf.subarray(st.pos, st.pos + propsLen);
+        st.pos += propsLen;
+        if (fid !== 0x21 || propsLen !== 1) {
+          throw new Error('Unsupported XZ block filter id: ' + fid);
+        }
+        const dp = props[0] & 0x3f;
+        dictSize = dp === 40 ? 0xffffffff : (2 | (dp & 1)) << ((dp >>> 1) + 11);
+      }
+      p += hdrSize;
+      const dataStart = p;
+      const dec = new Lzma2Decoder(dictSize);
+      let lzma2Done = false;
+      while (p < buf.byteLength) {
+        const ctrl = buf[p++];
+        if (ctrl === 0x00) {
+          lzma2Done = true;
+          break;
+        }
+        if (ctrl === 0x01 || ctrl === 0x02) {
+          if (ctrl === 0x01) dec._resetDict();
+          const uLen = ((buf[p++] << 8) | buf[p++]) + 1;
+          if (p + uLen > buf.byteLength) throw new Error('Truncated LZMA2 raw chunk');
+          dec.decodeChunkRaw(buf.subarray(p, p + uLen));
+          p += uLen;
+          continue;
+        }
+        if (ctrl >= 0x80) {
+          const uSize = (((ctrl & 0x1f) << 16) | (buf[p++] << 8) | buf[p++]) + 1;
+          const cSize = ((buf[p++] << 8) | buf[p++]) + 1;
+          const resetMode = (ctrl >>> 5) & 0x03;
+          if (resetMode >= 1) dec._resetState();
+          if (resetMode >= 2) dec._setProps(buf[p++]);
+          if (resetMode === 3) dec._resetDict();
+          if (p + cSize > buf.byteLength) throw new Error('Truncated LZMA2 compressed chunk');
+          dec.decodeChunkLzma(buf, p, p + cSize, uSize);
+          p += cSize;
+          continue;
+        }
+        throw new Error('Invalid LZMA2 control byte: ' + ctrl);
+      }
+      if (!lzma2Done) throw new Error('Unexpected EOF in LZMA2 stream');
+      const compDataLen = p - dataStart;
+      const pad = (4 - (compDataLen % 4)) % 4;
+      p += pad + checkSize;
+      outParts.push(dec.finish());
+    }
+    return concatU8(outParts);
+  }
+
+  function deriveZdb4KeyBytes(privateKey) {
+    const key = new Uint8Array(32);
+    const src = new TextEncoder().encode(String(privateKey || '').toUpperCase());
+    key.set(src.subarray(0, 32), 0);
+    return key;
+  }
+
+  function decryptZdb4Chunked64k(rawBytes, key32) {
+    const CHUNK = 65536;
+    const out = new Uint8Array(rawBytes.byteLength);
+    const zeroIv = new Uint8Array(16);
+    for (let off = 0; off < rawBytes.byteLength; off += CHUNK) {
+      const chunkLen = Math.min(CHUNK, rawBytes.byteLength - off);
+      const aligned = (chunkLen >>> 4) * 16;
+      if (aligned > 0) {
+        const sess = new CipherSession(false, 'aes-256-cbc', key32, zeroIv);
+        sess.setAutoPadding(false);
+        const dec1 = sess.update(rawBytes.subarray(off, off + aligned));
+        const dec2 = sess.finish();
+        if (dec1.byteLength) out.set(dec1, off);
+        if (dec2.byteLength) out.set(dec2, off + dec1.byteLength);
+      }
+      if (aligned < chunkLen) {
+        out.set(rawBytes.subarray(off + aligned, off + chunkLen), off + aligned);
+      }
+    }
+    return out;
+  }
+
+  function validateZdb4RelPath(rel) {
+    if (!rel || rel.includes('\0') || rel.startsWith('/') || rel.startsWith('\\')) {
+      throw new Error('Unsafe or invalid entry path in ZDB4.0 archive');
+    }
+    const segs = rel.split(/[\\/]+/).filter(Boolean);
+    if (segs.length === 0 || segs.some((s) => s === '..')) {
+      throw new Error('Path traversal detected in ZDB4.0 archive');
+    }
+    return segs.join('/');
+  }
+
+  function unpackZdb4ArchiveBytes(encInputBytes, privateKey, onProgress) {
+    const raw = toU8(encInputBytes);
+    if (raw.byteLength < 18) {
+      return { result: -1, inner_error: 'Input too small', error_message: 'Input too small', files: [] };
+    }
+    const key32 = deriveZdb4KeyBytes(privateKey);
+    let plaintext = decryptZdb4Chunked64k(raw, key32);
+    const hasMagic = (b) =>
+      b.byteLength >= 18 &&
+      b[0] === 0x5a && b[1] === 0x44 && b[2] === 0x42 && b[3] === 0x34 && b[4] === 0x2e && b[5] === 0x30;
+    if (!hasMagic(plaintext) && raw.byteLength > 22) {
+      const alt = decryptZdb4Chunked64k(raw.subarray(4), key32);
+      if (hasMagic(alt)) plaintext = alt;
+    }
+    if (!hasMagic(plaintext)) {
+      return {
+        result: -1,
+        inner_error: 'Invalid ZDB4.0 Magic Header',
+        error_message: 'Invalid ZDB4.0 Magic Header',
+        files: [],
+      };
+    }
+    const dv = new DataView(plaintext.buffer, plaintext.byteOffset, plaintext.byteLength);
+    const fileCount = dv.getUint32(14, false);
+    if (fileCount < 1 || fileCount > 10000) {
+      const msg = 'Invalid ZDB4.0 file count: ' + fileCount;
+      return { result: -2, inner_error: msg, error_message: msg, files: [] };
+    }
+    let off = 18;
+    const entries = [];
+    let totalExpected = 0;
+    const td = new TextDecoder();
+    for (let i = 0; i < fileCount; i++) {
+      if (off + 4 > plaintext.byteLength) {
+        return { result: -2, inner_error: 'Truncated file table', error_message: 'Truncated file table', files: [] };
+      }
+      const nameLen = dv.getUint32(off, false);
+      off += 4;
+      if (nameLen === 0 || nameLen > 4096 || off + nameLen + 4 > plaintext.byteLength) {
+        return {
+          result: -2,
+          inner_error: 'Truncated or invalid file table entry',
+          error_message: 'Truncated or invalid file table entry',
+          files: [],
+        };
+      }
+      const rawName = td.decode(plaintext.subarray(off, off + nameLen));
+      off += nameLen;
+      let relPath;
+      try {
+        relPath = validateZdb4RelPath(rawName);
+      } catch (e) {
+        return { result: -3, inner_error: e.message, error_message: e.message, files: [] };
+      }
+      const uncompSize = dv.getUint32(off, false);
+      off += 4;
+      totalExpected += uncompSize;
+      if (totalExpected > 1024 * 1024 * 1024) {
+        return {
+          result: -4,
+          inner_error: 'Uncompressed ZDB4.0 total size exceeds limit',
+          error_message: 'Uncompressed ZDB4.0 total size exceeds limit',
+          files: [],
+        };
+      }
+      entries.push({ relPath, rawName, uncompSize });
+    }
+    let decompressed;
+    try {
+      decompressed = decompressXzAllowAesTail(plaintext.subarray(off));
+    } catch (e) {
+      const msg = 'XZ decompression failed: ' + (e && e.message ? e.message : e);
+      return { result: -12, inner_error: msg, error_message: msg, files: [] };
+    }
+    if (decompressed.byteLength < totalExpected) {
+      return {
+        result: -13,
+        inner_error: 'Not all files were extracted from XZ stream',
+        error_message: 'Not all files were extracted from XZ stream',
+        files: [],
+      };
+    }
+    const SQLITE_HDR = 'SQLite format 3\0';
+    let pos = 0;
+    const files = [];
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const slice = decompressed.slice(pos, pos + e.uncompSize);
+      pos += e.uncompSize;
+      if (e.rawName.toLowerCase().endsWith('.db')) {
+        if (slice.byteLength < 16 || td.decode(slice.subarray(0, 16)) !== SQLITE_HDR) {
+          const msg = "Extracted .db file '" + e.rawName + "' does not start with SQLite format 3 header";
+          return { result: -14, inner_error: msg, error_message: msg, files: [] };
+        }
+      }
+      files.push({ relPath: e.relPath, rawName: e.rawName, data: slice });
+      if (typeof onProgress === 'function') {
+        try { onProgress(i + 1, entries.length); } catch {}
+      }
+    }
+    return { result: 0, inner_error: '', error_message: '', files };
+  }
+
+  // Exact JS port of `crates/olaz-core/src/db_cross.rs::parse_bin_net`
+  function parseBinNetBytes(rawArg) {
+    let bytes;
+    if (rawArg instanceof Uint8Array || rawArg instanceof ArrayBuffer || ArrayBuffer.isView(rawArg)) {
+      bytes = toU8(rawArg);
+    } else if (Array.isArray(rawArg)) {
+      bytes = Uint8Array.from(rawArg);
+    } else if (rawArg && Array.isArray(rawArg.data)) {
+      bytes = Uint8Array.from(rawArg.data);
+    } else {
+      return { result: 1, error_message: 'Wrong arguments', inner_error: '', data: {} };
+    }
+    if (bytes.byteLength === 0) {
+      return {
+        result: 2,
+        error_message: 'Something went wrong while parsing',
+        inner_error: 'Empty BinNet',
+        data: {},
+      };
+    }
+
+    const r16LE = (b, o) => b[o] | (b[o + 1] << 8);
+    const r32LE = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
+    const r32BE = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+
+    const parseU16LeBody = (body) => {
+      if (body.byteLength === 0) return null;
+      let off = 0;
+      const map = new Map();
+      while (off + 6 <= body.byteLength) {
+        const tag = r16LE(body, off);
+        const len = r32LE(body, off + 2);
+        off += 6;
+        if (tag === 0 || tag > 0x0100 || len > body.byteLength - off) return null;
+        if (!map.has(tag)) map.set(tag, []);
+        map.get(tag).push(body.subarray(off, off + len));
+        off += len;
+      }
+      return off === body.byteLength && map.size > 0 ? map : null;
+    };
+
+    const parseU32Core = (buf, le) => {
+      if (buf.byteLength < 8) return { err: 'Buffer shorter than TLV header' };
+      let off = 0;
+      const map = new Map();
+      while (off + 8 <= buf.byteLength) {
+        const key = le ? r32LE(buf, off) : r32BE(buf, off);
+        const len = le ? r32LE(buf, off + 4) : r32BE(buf, off + 4);
+        off += 8;
+        if (len > buf.byteLength - off) return { err: 'TLV length out of bounds' };
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push(buf.subarray(off, off + len));
+        off += len;
+      }
+      if (off !== buf.byteLength && buf.byteLength - off > 8) return { err: 'Trailing bytes' };
+      if (map.size === 0) return { err: 'No TLV entries' };
+      return { map };
+    };
+
+    const EXPECTED_TOP = new Set([1, 2, 3, 4, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b]);
+    const EXPECTED_NESTED = new Set([
+      0x1e, 0x1f, 0x20, 0x21, 0x22, 0x28, 0x29, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31,
+      0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x40, 0x41, 0x42, 0x43, 0x44, 0x50, 0x51, 0x52, 0x53,
+      0x54, 0x55, 0x56, 0x57, 0x58, 0x5a, 0x65, 0x66, 0x67, 0x68,
+    ]);
+    const scoreShape = (m) => {
+      let score = 0;
+      for (const k of m.keys()) {
+        if (EXPECTED_TOP.has(k)) score += 6;
+        if (EXPECTED_NESTED.has(k)) score += 4;
+        if (k >= 1 && k <= 0x80) score += 1;
+        if (k === 0 || k > 0x10000) score -= 6;
+      }
+      return score;
+    };
+
+    const parseTlvAny = (buf) => {
+      if (buf.byteLength === 0) return { err: 'Empty BinNet' };
+      if (buf.byteLength >= 10) {
+        const hdrLen = r32LE(buf, 0);
+        if (hdrLen === buf.byteLength || hdrLen + 4 === buf.byteLength) {
+          const m16 = parseU16LeBody(buf.subarray(4));
+          if (m16) return { entries: m16, littleEndian: true, framedU16: true };
+          const r32 = parseU32Core(buf.subarray(4), true);
+          if (r32.map && scoreShape(r32.map) > 0) {
+            return { entries: r32.map, littleEndian: true, framedU16: false };
+          }
+        }
+      }
+      const le32 = parseU32Core(buf, true);
+      const be32 = parseU32Core(buf, false);
+      if (le32.map && be32.map) {
+        return scoreShape(be32.map) > scoreShape(le32.map)
+          ? { entries: be32.map, littleEndian: false, framedU16: false }
+          : { entries: le32.map, littleEndian: true, framedU16: false };
+      }
+      if (le32.map) return { entries: le32.map, littleEndian: true, framedU16: false };
+      if (be32.map) return { entries: be32.map, littleEndian: false, framedU16: false };
+      const m16 = parseU16LeBody(buf);
+      if (m16) return { entries: m16, littleEndian: true, framedU16: true };
+      return { err: le32.err };
+    };
+
+    const firstBytes = (tlv, keys) => {
+      for (const k of keys) {
+        const list = tlv.entries.get(k);
+        if (list && list.length > 0) return list[0];
+      }
+      return null;
+    };
+    const decodeI32 = (tlv, b) => {
+      const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+      if (b.byteLength === 1) return b[0];
+      if (b.byteLength === 2) return dv.getInt16(0, tlv.littleEndian);
+      if (b.byteLength >= 4) return dv.getInt32(0, tlv.littleEndian);
+      return null;
+    };
+    const getI32 = (tlv, keys) => {
+      const b = firstBytes(tlv, keys);
+      return b ? decodeI32(tlv, b) : null;
+    };
+    const getI64 = (tlv, keys) => {
+      const b = firstBytes(tlv, keys);
+      if (!b) return null;
+      if (b.byteLength >= 8) {
+        const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+        return Number(dv.getBigInt64(0, tlv.littleEndian));
+      }
+      return decodeI32(tlv, b);
+    };
+    const td = new TextDecoder('utf-8', { fatal: true });
+    const decodeTextSmart = (raw) => {
+      const trimmed = raw.byteLength > 0 && raw[raw.byteLength - 1] === 0 ? raw.subarray(0, raw.byteLength - 1) : raw;
+      let hasZero = false;
+      for (let i = 0; i < trimmed.byteLength; i++) {
+        if (trimmed[i] === 0) { hasZero = true; break; }
+      }
+      if (!hasZero) {
+        try {
+          const s = td.decode(trimmed);
+          let badCtrl = false;
+          for (let i = 0; i < s.length; i++) {
+            const c = s.charCodeAt(i);
+            if (c < 0x20 && c !== 9 && c !== 10 && c !== 13) { badCtrl = true; break; }
+          }
+          if (!badCtrl) return s;
+        } catch {}
+      }
+      if (raw.byteLength >= 4 && raw.byteLength % 2 === 0) {
+        const units = raw.byteLength >>> 1;
+        let zeroHi = 0;
+        let out = '';
+        for (let i = 0; i < raw.byteLength; i += 2) {
+          const lo = raw[i];
+          const hi = raw[i + 1];
+          if (hi === 0) {
+            zeroHi++;
+            if ((lo >= 0x20 && lo <= 0x7e) || lo === 9 || lo === 10 || lo === 13) {
+              out += String.fromCharCode(lo);
+            }
+          }
+        }
+        if (out.length > 0 && zeroHi * 100 >= units * 60) return out;
+      }
+      return null;
+    };
+    const getStr = (tlv, keys) => {
+      const b = firstBytes(tlv, keys);
+      return b ? decodeTextSmart(b) : null;
+    };
+
+    const parseProperty = (buf) => {
+      const tlv = parseTlvAny(buf);
+      if (tlv.err) return null;
+      const p = {};
+      const size = getI32(tlv, [0x1e, 1]); if (size !== null) p.size = size;
+      const subType = getI32(tlv, [0x1f, 2]); if (subType !== null) p.subType = subType;
+      const type = getI32(tlv, [0x20, 3]); if (type !== null) p.type = type;
+      const ext = getStr(tlv, [0x21, 4]); if (ext !== null) p.ext = ext;
+      const color = getI32(tlv, [0x22, 5]); if (color !== null) p.color = color;
+      return Object.keys(p).length ? p : null;
+    };
+
+    const STR_ATTACH_FIELDS = [
+      ['type', [0x28, 1]],
+      ['extInfo', [0x2b, 4]],
+      ['action', [0x2d, 6]],
+      ['params', [0x2e, 7]],
+      ['title', [0x2f, 8]],
+      ['href', [0x30, 9]],
+      ['thumb', [0x31, 10]],
+      ['description', [0x32, 11]],
+      ['size', [0x33, 12]],
+      ['ext', [0x34, 13]],
+      ['subType', [0x35, 14]],
+      ['color', [0x36, 15]],
+      ['property', [0x37, 16]],
+      ['dataSource', [0x40, 17]],
+      ['data', [0x41, 18]],
+      ['remains', [0x42, 19]],
+      ['zinstantData', [0x43, 20]],
+      ['zinstantMsg', [0x44, 21]],
+    ];
+    const parseSingleAttach = (tlv) => {
+      const o = {};
+      for (const [name, keys] of STR_ATTACH_FIELDS) {
+        const s = getStr(tlv, keys);
+        if (s !== null) o[name] = s;
+      }
+      const catId = getI32(tlv, [0x29, 2]); if (catId !== null) o.catId = catId;
+      const id = getI32(tlv, [0x2a, 3]); if (id !== null) o.id = id;
+      const childNumber = getI32(tlv, [0x2c, 5]); if (childNumber !== null) o.childNumber = childNumber;
+      return Object.keys(o).length ? o : null;
+    };
+    const collectAttachs = (blobs, out) => {
+      for (const blob of blobs) {
+        const tlv = parseTlvAny(blob);
+        if (tlv.err) continue;
+        let hasHex = false;
+        for (const k of tlv.entries.keys()) { if (k >= 0x28 && k <= 0x44) { hasHex = true; break; } }
+        if (hasHex) {
+          const obj = parseSingleAttach(tlv);
+          if (obj) { out.push(obj); continue; }
+        }
+        const nested = [];
+        for (const subList of tlv.entries.values()) {
+          for (const sub of subList) {
+            const subTlv = parseTlvAny(sub);
+            if (!subTlv.err) {
+              const obj = parseSingleAttach(subTlv);
+              if (obj) nested.push(obj);
+            }
+          }
+        }
+        if (nested.length > 0) out.push(...nested);
+        else {
+          const obj = parseSingleAttach(tlv);
+          if (obj) out.push(obj);
+        }
+      }
+    };
+    const parseQuote = (buf) => {
+      const tlv = parseTlvAny(buf);
+      if (tlv.err) return null;
+      const q = {};
+      const ownerId = getI32(tlv, [0x50, 1]); if (ownerId !== null) q.ownerId = ownerId;
+      const cliMsgId = getI64(tlv, [0x51, 2]); if (cliMsgId !== null) q.cliMsgId = cliMsgId;
+      const globalMsgId = getI64(tlv, [0x52, 3]); if (globalMsgId !== null) q.globalMsgId = globalMsgId;
+      const cliMsgType = getI32(tlv, [0x53, 4]); if (cliMsgType !== null) q.cliMsgType = cliMsgType;
+      const ts = getI64(tlv, [0x54, 5]); if (ts !== null) q.ts = ts;
+      const ttl = getI64(tlv, [0x55, 6]); if (ttl !== null) q.ttl = ttl;
+      const msg = getStr(tlv, [0x56, 7]); if (msg !== null) q.msg = msg;
+      const attach = getStr(tlv, [0x57, 8]); if (attach !== null) q.attach = attach;
+      const quoteStatus = getStr(tlv, [0x58, 9]); if (quoteStatus !== null) q.quoteStatus = quoteStatus;
+      const fromD = getStr(tlv, [0x5a, 10]); if (fromD !== null) q.fromD = fromD;
+      return Object.keys(q).length ? q : null;
+    };
+    const parseSingleMention = (tlv) => {
+      const m = {};
+      const uid = getI32(tlv, [0x65, 1]); if (uid !== null) m.uid = uid;
+      const pos = getI32(tlv, [0x66, 2]); if (pos !== null) m.pos = pos;
+      const len = getI32(tlv, [0x67, 3]); if (len !== null) m.len = len;
+      const type = getI32(tlv, [0x68, 4]); if (type !== null) m.type = type;
+      return Object.keys(m).length ? m : null;
+    };
+    const collectMentions = (blobs, out) => {
+      for (const blob of blobs) {
+        const tlv = parseTlvAny(blob);
+        if (tlv.err) continue;
+        let hasHex = false;
+        for (const k of tlv.entries.keys()) { if (k >= 0x65 && k <= 0x68) { hasHex = true; break; } }
+        if (hasHex) {
+          const obj = parseSingleMention(tlv);
+          if (obj) { out.push(obj); continue; }
+        }
+        const nested = [];
+        for (const subList of tlv.entries.values()) {
+          for (const sub of subList) {
+            const subTlv = parseTlvAny(sub);
+            if (!subTlv.err) {
+              const obj = parseSingleMention(subTlv);
+              if (obj) nested.push(obj);
+            }
+          }
+        }
+        if (nested.length > 0) out.push(...nested);
+        else {
+          const obj = parseSingleMention(tlv);
+          if (obj) out.push(obj);
+        }
+      }
+    };
+
+    const tlv = parseTlvAny(bytes);
+    if (tlv.err) {
+      return { result: 2, error_message: 'Something went wrong while parsing', inner_error: tlv.err, data: {} };
+    }
+
+    let sequential = false;
+    for (const k of tlv.entries.keys()) { if (k >= 1 && k <= 4) { sequential = true; break; } }
+    if (!sequential) {
+      let hasHexTop = false;
+      for (const k of tlv.entries.keys()) { if (k >= 0x08 && k <= 0x0b) { hasHexTop = true; break; } }
+      if (!hasHexTop && tlv.framedU16) {
+        const v5 = firstBytes(tlv, [5]);
+        if (v5) {
+          sequential = v5.byteLength <= 4 && !parseProperty(v5);
+        } else {
+          sequential = true;
+        }
+      }
+    }
+
+    const data = {};
+    const attachs = [];
+    const mentions = [];
+    if (sequential) {
+      const r1 = firstBytes(tlv, [1]); if (r1) { const p = parseProperty(r1); if (p) data.property = p; }
+      const b2 = tlv.entries.get(2); if (b2) collectAttachs(b2, attachs);
+      const r3 = firstBytes(tlv, [3]); if (r3) { const q = parseQuote(r3); if (q) data.quote = q; }
+      const b4 = tlv.entries.get(4); if (b4) collectMentions(b4, mentions);
+      const qst = getI32(tlv, [5]); if (qst !== null) data.quoteStatus = qst;
+      const ds = getStr(tlv, [6]); if (ds !== null) data.dataSource = ds;
+      const d = getStr(tlv, [7]); if (d !== null) data.data = d;
+    } else {
+      const r5 = firstBytes(tlv, [0x05]); if (r5) { const p = parseProperty(r5); if (p) data.property = p; }
+      const b6 = tlv.entries.get(0x06); if (b6) collectAttachs(b6, attachs);
+      const r7 = firstBytes(tlv, [0x07]); if (r7) { const q = parseQuote(r7); if (q) data.quote = q; }
+      const b8 = tlv.entries.get(0x08); if (b8) collectMentions(b8, mentions);
+      const qst = getI32(tlv, [0x09]); if (qst !== null) data.quoteStatus = qst;
+      const ds = getStr(tlv, [0x0a]); if (ds !== null) data.dataSource = ds;
+      const d = getStr(tlv, [0x0b]); if (d !== null) data.data = d;
+    }
+    if (attachs.length > 0) data.attachs = attachs;
+    if (mentions.length > 0) data.mentions = mentions;
+    return { result: 0, error_message: '', inner_error: '', data };
+  }
+
+  // Pure-JS Read-Only SQLite 3 B-Tree File Reader for Backup Restoration
+  class Sql3ReadOnlyDb {
+    constructor(dbBytes) {
+      const u8 = toU8(dbBytes);
+      const td = new TextDecoder();
+      if (u8.byteLength < 100 || td.decode(u8.subarray(0, 16)) !== 'SQLite format 3\0') {
+        throw new Error('SQLITE_NOTADB: file is not a database');
+      }
+      this.u8 = u8;
+      this.dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+      const rawPs = this.dv.getUint16(16, false);
+      this.pageSize = rawPs === 1 ? 65536 : rawPs;
+      this.reserved = u8[20];
+      this.usableSize = this.pageSize - this.reserved;
+      this.tables = new Map();
+      this._loadSchema();
+    }
+    _readVarint(buf, posObj) {
+      let val = 0n;
+      for (let i = 0; i < 8; i++) {
+        const b = buf[posObj.p++];
+        val = (val << 7n) | BigInt(b & 0x7f);
+        if ((b & 0x80) === 0) return Number(val);
+      }
+      const b8 = buf[posObj.p++];
+      val = (val << 8n) | BigInt(b8);
+      return Number(BigInt.asIntN(64, val));
+    }
+    _readSignedBe(off, len) {
+      let v = 0n;
+      for (let i = 0; i < len; i++) {
+        v = (v << 8n) | BigInt(this.u8[off + i]);
+      }
+      const bits = BigInt(len * 8);
+      return Number(BigInt.asIntN(Number(bits), v));
+    }
+    _extractPayload(start, payloadSize) {
+      const X = this.usableSize - 35;
+      if (payloadSize <= X) {
+        return this.u8.subarray(start, start + payloadSize);
+      }
+      const M = Math.floor(((this.usableSize - 12) * 32) / 255) - 23;
+      const K = M + ((payloadSize - M) % (this.usableSize - 4));
+      const localLen = K <= X ? K : M;
+      const out = new Uint8Array(payloadSize);
+      out.set(this.u8.subarray(start, start + localLen), 0);
+      let written = localLen;
+      let ovPage = this.dv.getUint32(start + localLen, false);
+      while (written < payloadSize && ovPage > 0) {
+        const base = (ovPage - 1) * this.pageSize;
+        const nextPage = this.dv.getUint32(base, false);
+        const take = Math.min(this.usableSize - 4, payloadSize - written);
+        out.set(this.u8.subarray(base + 4, base + 4 + take), written);
+        written += take;
+        ovPage = nextPage;
+      }
+      return out;
+    }
+    _decodeRecord(payload, rowId) {
+      let pos = 0;
+      const readVar = () => {
+        const st = { p: pos };
+        const v = this._readVarint(payload, st);
+        pos = st.p;
+        return v;
+      };
+      const hdrSize = readVar();
+      const hdrEnd = hdrSize;
+      const types = [];
+      while (pos < hdrEnd) {
+        types.push(readVar());
+      }
+      let dataOff = hdrEnd;
+      const dv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+      const td = new TextDecoder();
+      const vals = [];
+      for (let i = 0; i < types.length; i++) {
+        const st = types[i];
+        if (st === 0) vals.push(null);
+        else if (st === 1) { vals.push(dv.getInt8(dataOff)); dataOff += 1; }
+        else if (st === 2) { vals.push(dv.getInt16(dataOff, false)); dataOff += 2; }
+        else if (st === 3) {
+          let v = (payload[dataOff] << 16) | (payload[dataOff + 1] << 8) | payload[dataOff + 2];
+          if (v & 0x800000) v |= ~0xffffff;
+          vals.push(v); dataOff += 3;
+        } else if (st === 4) { vals.push(dv.getInt32(dataOff, false)); dataOff += 4; }
+        else if (st === 5) {
+          let hi = dv.getInt16(dataOff, false);
+          let lo = dv.getUint32(dataOff + 2, false);
+          vals.push(hi * 4294967296 + lo); dataOff += 6;
+        } else if (st === 6) {
+          vals.push(Number(dv.getBigInt64(dataOff, false))); dataOff += 8;
+        } else if (st === 7) { vals.push(dv.getFloat64(dataOff, false)); dataOff += 8; }
+        else if (st === 8) vals.push(0);
+        else if (st === 9) vals.push(1);
+        else if (st >= 12 && st % 2 === 0) {
+          const len = (st - 12) >>> 1;
+          vals.push(payload.slice(dataOff, dataOff + len));
+          dataOff += len;
+        } else if (st >= 13 && st % 2 === 1) {
+          const len = (st - 13) >>> 1;
+          vals.push(td.decode(payload.subarray(dataOff, dataOff + len)));
+          dataOff += len;
+        } else {
+          vals.push(null);
+        }
+      }
+      return { rowId, vals };
+    }
+    _scanTableBtree(pageNum, outRows) {
+      if (pageNum < 1) return;
+      const base = (pageNum - 1) * this.pageSize;
+      const hdr = pageNum === 1 ? base + 100 : base;
+      const type = this.u8[hdr];
+      const numCells = this.dv.getUint16(hdr + 3, false);
+      const cellPtrStart = hdr + (type === 0x05 ? 12 : 8);
+      if (type === 0x05) {
+        const rightChild = this.dv.getUint32(hdr + 8, false);
+        for (let i = 0; i < numCells; i++) {
+          const cellOff = base + this.dv.getUint16(cellPtrStart + i * 2, false);
+          const leftChild = this.dv.getUint32(cellOff, false);
+          this._scanTableBtree(leftChild, outRows);
+        }
+        this._scanTableBtree(rightChild, outRows);
+        return;
+      }
+      if (type === 0x0d) {
+        for (let i = 0; i < numCells; i++) {
+          const cellOff = base + this.dv.getUint16(cellPtrStart + i * 2, false);
+          const posObj = { p: cellOff };
+          const payloadSize = this._readVarint(this.u8, posObj);
+          const rowId = this._readVarint(this.u8, posObj);
+          const payload = this._extractPayload(posObj.p, payloadSize);
+          outRows.push(this._decodeRecord(payload, rowId));
+        }
+      }
+    }
+    _parseCreateTableSql(sql) {
+      const s = String(sql || '');
+      const open = s.indexOf('(');
+      const close = s.lastIndexOf(')');
+      if (open < 0 || close <= open) return { cols: [], pkIdx: -1 };
+      const body = s.slice(open + 1, close);
+      const defs = [];
+      let depth = 0;
+      let cur = '';
+      let inQuote = '';
+      for (let i = 0; i < body.length; i++) {
+        const ch = body[i];
+        if (inQuote) {
+          cur += ch;
+          if (ch === inQuote) inQuote = '';
+          continue;
+        }
+        if (ch === '"' || ch === "'" || ch === '`') {
+          inQuote = ch;
+          cur += ch;
+        } else if (ch === '(') {
+          depth++;
+          cur += ch;
+        } else if (ch === ')') {
+          depth = Math.max(0, depth - 1);
+          cur += ch;
+        } else if (ch === ',' && depth === 0) {
+          defs.push(cur.trim());
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      if (cur.trim()) defs.push(cur.trim());
+      const cols = [];
+      let pkIdx = -1;
+      for (const def of defs) {
+        if (/^(PRIMARY\s+KEY|UNIQUE|CHECK|FOREIGN\s+KEY|CONSTRAINT)\b/i.test(def)) continue;
+        const m = /^(?:"([^"]+)"|`([^`]+)`|\[([^\]]+)\]|([A-Za-z_][A-Za-z0-9_$]*))/.exec(def);
+        if (!m) continue;
+        const colName = m[1] || m[2] || m[3] || m[4];
+        if (/INTEGER\s+PRIMARY\s+KEY/i.test(def)) pkIdx = cols.length;
+        cols.push(colName);
+      }
+      return { cols, pkIdx };
+    }
+    _loadSchema() {
+      const rawSchema = [];
+      this._scanTableBtree(1, rawSchema);
+      for (const r of rawSchema) {
+        const [type, name, _tblName, rootpage, sql] = r.vals;
+        if (type === 'table' && typeof name === 'string' && rootpage > 0) {
+          const { cols, pkIdx } = this._parseCreateTableSql(sql);
+          this.tables.set(name.toLowerCase(), { name, rootpage, cols, pkIdx, cachedRows: null });
+        }
+      }
+    }
+    _getTableRows(tableName) {
+      const meta = this.tables.get(String(tableName || '').toLowerCase());
+      if (!meta) return [];
+      if (meta.cachedRows) return meta.cachedRows;
+      const raw = [];
+      this._scanTableBtree(meta.rootpage, raw);
+      const rows = raw.map(({ rowId, vals }) => {
+        const obj = {};
+        for (let i = 0; i < meta.cols.length; i++) {
+          let v = i < vals.length ? vals[i] : null;
+          if (i === meta.pkIdx && v === null) v = rowId;
+          obj[meta.cols[i]] = v;
+        }
+        return obj;
+      });
+      meta.cachedRows = rows;
+      return rows;
+    }
+    _getColCaseInsensitive(row, colName) {
+      if (Object.prototype.hasOwnProperty.call(row, colName)) return row[colName];
+      const lower = colName.toLowerCase();
+      for (const k of Object.keys(row)) {
+        if (k.toLowerCase() === lower) return row[k];
+      }
+      return undefined;
+    }
+    _matchWhere(row, whereClause, params, pIdxRef) {
+      if (!whereClause || !whereClause.trim()) return true;
+      // Strip optional prefix alias e.g. `chats.ts` -> `ts`
+      const parts = whereClause.split(/\s+AND\s+/i);
+      for (const rawPart of parts) {
+        let part = rawPart.trim();
+        while (part.startsWith('(') && part.endsWith(')') && part.length > 3) {
+          part = part.slice(1, -1).trim();
+        }
+        if (!part) continue;
+        const resolveOperand = (tok) => {
+          const t = tok.trim();
+          if (t === '?' || t === '(?)') {
+            return params[pIdxRef.idx++];
+          }
+          if ((t.startsWith("'") && t.endsWith("'")) || (t.startsWith('"') && t.endsWith('"'))) {
+            return t.slice(1, -1);
+          }
+          if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
+          return this._getColCaseInsensitive(row, t.replace(/^[A-Za-z_][A-Za-z0-9_]*\./, ''));
+        };
+
+        let m;
+        if ((m = /^([A-Za-z0-9_.]+)\s+(?:IS\s+NOT|NOT)\s+NULL$/i.exec(part))) {
+          const v = this._getColCaseInsensitive(row, m[1].replace(/^[^.]+\./, ''));
+          if (v === null || v === undefined) return false;
+        } else if ((m = /^([A-Za-z0-9_.]+)\s+(?:IS\s+)?NULL$/i.exec(part))) {
+          const v = this._getColCaseInsensitive(row, m[1].replace(/^[^.]+\./, ''));
+          if (v !== null && v !== undefined) return false;
+        } else if ((m = /^([A-Za-z0-9_.]+)\s+NOT\s+IN\s*\(([^)]*)\)$/i.exec(part))) {
+          const v = this._getColCaseInsensitive(row, m[1].replace(/^[^.]+\./, ''));
+          const inner = m[2].trim();
+          let list = [];
+          if (inner === '?') {
+            const pv = params[pIdxRef.idx++];
+            list = Array.isArray(pv)
+              ? pv.map(String)
+              : String(pv == null ? '' : pv).split(',').map((s) => s.trim()).filter(Boolean);
+          } else {
+            list = inner.split(',').map((s) => s.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+          }
+          if (list.length > 0 && list.includes(String(v))) return false;
+        } else if ((m = /^([A-Za-z0-9_.]+)\s*(<=|>=|!=|<>|=|<|>)\s*(.+)$/.exec(part))) {
+          const colVal = this._getColCaseInsensitive(row, m[1].replace(/^[^.]+\./, ''));
+          const op = m[2];
+          const rhs = resolveOperand(m[3]);
+          if (colVal === null || colVal === undefined) return false;
+          if (op === '=') {
+            if (colVal != rhs && String(colVal) !== String(rhs)) return false;
+          } else if (op === '!=' || op === '<>') {
+            if (colVal == rhs || String(colVal) === String(rhs)) return false;
+          } else if (op === '<=') {
+            if (!(Number(colVal) <= Number(rhs))) return false;
+          } else if (op === '>=') {
+            if (!(Number(colVal) >= Number(rhs))) return false;
+          } else if (op === '<') {
+            if (!(Number(colVal) < Number(rhs))) return false;
+          } else if (op === '>') {
+            if (!(Number(colVal) > Number(rhs))) return false;
+          }
+        }
+      }
+      return true;
+    }
+    executeSql(sql, params = []) {
+      const clean = String(sql || '').replace(/\s+/g, ' ').trim();
+      if (/^CREATE\s+/i.test(clean) || /^PRAGMA\s+/i.test(clean)) return [];
+
+      // Special Format-0 inner join query: SELECT chats.* FROM chats INNER JOIN (SELECT ownerId, MAX(ts) as maxTs from chats WHERE ... GROUP BY ownerId) ...
+      const joinM = /^SELECT\s+chats\.\*\s+FROM\s+chats\s+INNER\s+JOIN\s+\(SELECT\s+ownerId,\s*MAX\(ts\)\s+as\s+maxTs\s+from\s+chats(?:\s+WHERE\s+(.+?))?\s+GROUP\s+BY\s+ownerId\)/i.exec(clean);
+      if (joinM) {
+        const whereSub = joinM[1] || '';
+        const filtered = this._getTableRows('chats').filter((r) =>
+          this._matchWhere(r, whereSub, params, { idx: 0 })
+        );
+        const latestMap = new Map();
+        for (const r of filtered) {
+          const oid = r.ownerId;
+          const cur = latestMap.get(oid);
+          if (!cur || Number(r.ts) > Number(cur.ts)) latestMap.set(oid, r);
+        }
+        return Array.from(latestMap.values()).sort((a, b) => Number(b.ts) - Number(a.ts));
+      }
+
+      const selM = /^SELECT\s+(DISTINCT\s+)?(.+?)\s+FROM\s+([A-Za-z0-9_]+)(?:\s+WHERE\s+(.+?))?(?:\s+ORDER\s+BY\s+([A-Za-z0-9_.]+)(?:\s+(ASC|DESC))?)?(?:\s+LIMIT\s+(\(\?\)|\?|\d+))?$/i.exec(clean);
+      if (!selM) return [];
+      const isDistinct = Boolean(selM[1]);
+      const colsExpr = selM[2].trim();
+      const table = selM[3].trim();
+      const whereStr = selM[4] || '';
+      const orderCol = selM[5] ? selM[5].replace(/^[^.]+\./, '') : null;
+      const orderDesc = selM[6] ? selM[6].toUpperCase() === 'DESC' : false;
+      const limitToken = selM[7] || null;
+
+      // IMPORTANT: parameter order in SQL is WHERE params followed by LIMIT param!
+      let rows = this._getTableRows(table);
+      const pIdxRef = { idx: 0 };
+      if (whereStr) {
+        rows = rows.filter((r) => {
+          const snap = pIdxRef.idx;
+          const ok = this._matchWhere(r, whereStr, params, { idx: snap });
+          return ok;
+        });
+        // Advance parameter index by number of `?` placeholders consumed in WHERE
+        const qCount = (whereStr.match(/\?/g) || []).length;
+        pIdxRef.idx += qCount;
+      }
+
+      if (/^count\(\*\)\s+as\s+([A-Za-z0-9_]+)$/i.test(colsExpr)) {
+        const alias = /^count\(\*\)\s+as\s+([A-Za-z0-9_]+)$/i.exec(colsExpr)[1];
+        return [{ [alias]: rows.length }];
+      }
+
+      if (orderCol) {
+        rows = rows.slice().sort((a, b) => {
+          const va = Number(this._getColCaseInsensitive(a, orderCol) || 0);
+          const vb = Number(this._getColCaseInsensitive(b, orderCol) || 0);
+          return orderDesc ? vb - va : va - vb;
+        });
+      }
+
+      if (limitToken) {
+        const lim =
+          limitToken === '?' || limitToken === '(?)'
+            ? Number(params[pIdxRef.idx++])
+            : Number(limitToken);
+        if (Number.isFinite(lim) && lim >= 0) rows = rows.slice(0, lim);
+      }
+
+      if (colsExpr === '*') {
+        return rows.map((r) => Object.assign({}, r));
+      }
+
+      const wantCols = colsExpr.split(',').map((c) => c.trim());
+      let out = rows.map((r) => {
+        const obj = {};
+        for (const c of wantCols) {
+          obj[c] = this._getColCaseInsensitive(r, c);
+        }
+        return obj;
+      });
+      if (isDistinct && wantCols.length === 1) {
+        const seen = new Set();
+        const c = wantCols[0];
+        out = out.filter((r) => {
+          const key = String(r[c]);
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+      }
+      return out;
+    }
+  }
+
+  // ==========================================================================
   // Export Global & CommonJS
   // ==========================================================================
 
@@ -2736,6 +5141,16 @@ function initializeSessionCryptoCore(root) {
     hashBytes,
     hmacBytes,
     hkdfSha256,
+    RSA_CONSTANTS,
+    rsaGenerateKeyPairSync,
+    rsaPublicEncrypt,
+    rsaPrivateDecrypt,
+    createSubtleCryptoPolyfill,
+    installSubtleCryptoPolyfill,
+    decompressXzAllowAesTail,
+    unpackZdb4ArchiveBytes,
+    parseBinNetBytes,
+    Sql3ReadOnlyDb,
     CryptoBridge,
     SAFE_STORAGE_KEY_STR,
     SAFE_STORAGE_KEY,
@@ -2758,6 +5173,8 @@ function initializeSessionCryptoCore(root) {
     decryptWithSecureSpec,
     normalizeDatabaseConfig,
   };
+
+  installSubtleCryptoPolyfill(root);
 
   root.__olazWebCryptoCore = core;
   if (typeof module !== 'undefined' && module.exports) {

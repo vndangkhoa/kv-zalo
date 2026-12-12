@@ -53,8 +53,8 @@ const WS_OPEN_FRAME_TIMEOUT: Duration = Duration::from_secs(15);
 /// Maximum WebSocket message & frame payload size (`64 MiB`).
 const MAX_WS_FRAME_BYTES: usize = 64 * 1024 * 1024;
 
-/// Default outbound HTTP request timeout (`60s`).
-const HTTP_RELAY_TIMEOUT: Duration = Duration::from_secs(60);
+/// Default outbound HTTP request timeout (`120s`, allowing 60–90s QR long-polls to complete).
+const HTTP_RELAY_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Wraps a `TcpStream` together with any unread bytes left over after the HTTP/1.1 `\r\n\r\n`
 /// upgrade delimiter so pipelined WebSocket frames are never lost.
@@ -147,6 +147,13 @@ impl std::fmt::Debug for StatelessRelay {
 
 impl StatelessRelay {
     pub fn new(allowlist: AllowlistValidator) -> Result<Self> {
+        Self::with_http_timeout(allowlist, HTTP_RELAY_TIMEOUT)
+    }
+
+    pub fn with_http_timeout(
+        allowlist: AllowlistValidator,
+        http_timeout: Duration,
+    ) -> Result<Self> {
         let rustls_config = build_rustls_client_config()?;
         let redirect_allowlist = allowlist.clone();
         let redirect_policy = reqwest::redirect::Policy::custom(move |attempt| {
@@ -166,7 +173,7 @@ impl StatelessRelay {
             .dns_resolver(Arc::new(allowlist.clone()))
             .redirect(redirect_policy)
             .user_agent(ZALO_USER_AGENT)
-            .timeout(HTTP_RELAY_TIMEOUT)
+            .timeout(http_timeout)
             .build()
             .context("failed to build stateless reqwest::Client")?;
 
@@ -249,6 +256,15 @@ impl StatelessRelay {
                         403,
                         "Forbidden",
                         &json!({ "error": "redirect_target_forbidden" }),
+                    )
+                    .await?;
+                } else if err.is_timeout() {
+                    write_json_response_with_headers(
+                        socket,
+                        408,
+                        "Request Timeout",
+                        &json!({ "error": "upstream_timeout" }),
+                        &[("X-Olaz-Upstream-Status", "408")],
                     )
                     .await?;
                 } else {
@@ -764,8 +780,18 @@ pub(crate) async fn write_json_response(
     reason: &str,
     body_val: &Value,
 ) -> Result<()> {
+    write_json_response_with_headers(socket, status_code, reason, body_val, &[]).await
+}
+
+pub(crate) async fn write_json_response_with_headers(
+    socket: &mut TcpStream,
+    status_code: u16,
+    reason: &str,
+    body_val: &Value,
+    extra_headers: &[(&str, &str)],
+) -> Result<()> {
     let body = serde_json::to_vec(body_val).unwrap_or_else(|_| b"{}".to_vec());
-    let head = format!(
+    let mut head = format!(
         concat!(
             "HTTP/1.1 {code} {reason}\r\n",
             "Content-Type: application/json; charset=utf-8\r\n",
@@ -773,12 +799,17 @@ pub(crate) async fn write_json_response(
             "X-Content-Type-Options: nosniff\r\n",
             "Content-Length: {len}\r\n",
             "Connection: close\r\n",
-            "\r\n"
         ),
         code = status_code,
         reason = reason,
         len = body.len(),
     );
+    for (name, val) in extra_headers {
+        let safe_name = sanitize_header_line(name);
+        let safe_val = sanitize_header_line(val);
+        head.push_str(&format!("{safe_name}: {safe_val}\r\n"));
+    }
+    head.push_str("\r\n");
     socket.write_all(head.as_bytes()).await?;
     socket.write_all(&body).await?;
     socket.flush().await?;

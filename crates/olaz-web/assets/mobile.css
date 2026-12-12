@@ -547,9 +547,9 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
 }
 
 .zl-modal {
-  background: rgba(8, 12, 22, 0.52) !important;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(15, 23, 42, 0.42) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
 .zl-modal__dialog,
@@ -561,16 +561,17 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   background-color: var(--kvz-bg-surface) !important;
   color: var(--kvz-ink-primary) !important;
   border: 1px solid var(--kvz-border-hairline) !important;
-  border-radius: 20px !important;
+  border-radius: 18px !important;
   box-shadow: var(--kvz-glass-shadow) !important;
-  overflow-y: auto !important;
-  overflow-x: clip !important;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden !important;
   overscroll-behavior: contain;
+}
+
+.zl-modal__dialog-body {
+  -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
 }
 
-.zl-modal__dialog-body,
 .app-info,
 .app-info__body,
 .app-info__section {
@@ -620,19 +621,22 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   #main-tab,
   .nav__tabs {
     border-right: 1px solid var(--kvz-border-hairline) !important;
-    backdrop-filter: var(--kvz-glass-blur);
-    -webkit-backdrop-filter: var(--kvz-glass-blur);
   }
 
   #main-tab .leftbar-tab,
   #main-tab .nav__tabs__bottom__btn {
     border-radius: 12px !important;
-    margin-inline: 8px !important;
+    margin-inline: 4px !important;
     transition: background-color 0.15s ease, transform 0.12s ease;
   }
 
   #main-tab .leftbar-tab:hover,
   #main-tab .nav__tabs__bottom__btn:hover {
+    background: rgba(255, 255, 255, 0.16) !important;
+  }
+
+  body.dark #main-tab .leftbar-tab:hover,
+  body.dark #main-tab .nav__tabs__bottom__btn:hover {
     background: var(--kvz-bg-hover) !important;
   }
 
@@ -680,7 +684,7 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   .zl-fl-dlg > .zl-fl-dlg__paper,
   .zl-dlg-paper,
   .modal-dialog {
-    max-width: min(calc(100dvw - 32px), 560px);
+    max-width: min(calc(100dvw - 48px), 860px);
     max-height: calc(100dvh - 48px);
   }
 
@@ -1367,6 +1371,8 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
     min-width: 0 !important;
     max-width: calc(100dvw - 16px) !important;
     max-height: calc(100dvh - 36px - env(safe-area-inset-top, 0px)) !important;
+    overflow-y: auto !important;
+    overflow-x: clip !important;
     border-radius: var(--kvz-radius-sheet) !important;
     box-sizing: border-box !important;
   }
@@ -1763,10 +1769,10 @@ body.PC.dark:has(.zlogin-layout, .login-layout, .login-qr-page, .login-page) {
   .zl-fl-dlg > .zl-fl-dlg__paper,
   .zl-dlg-paper,
   .modal-dialog {
-    max-width: min(calc(100dvw - 32px), 660px) !important;
+    max-width: min(calc(100dvw - 32px), 780px) !important;
     min-width: 0 !important;
     max-height: calc(100dvh - 40px) !important;
-    border-radius: 20px !important;
+    border-radius: 18px !important;
     border: 1px solid var(--kvz-border-hairline) !important;
     box-shadow: var(--kvz-glass-shadow) !important;
   }

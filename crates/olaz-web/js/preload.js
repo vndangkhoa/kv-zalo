@@ -786,6 +786,13 @@ function bootstrapSessionRuntime(globalScope) {
   };
 
   const znodeCrypto = {
+    constants: core.RSA_CONSTANTS,
+    generateKeyPairSync: (type, options, encodingMap) =>
+      core.rsaGenerateKeyPairSync(type, options, encodingMap),
+    publicEncrypt: (keyOrOpts, paddingOrBuf, dataOpt, encodingOpt) =>
+      core.rsaPublicEncrypt(keyOrOpts, paddingOrBuf, dataOpt, encodingOpt),
+    privateDecrypt: (keyOrOpts, paddingOrBuf, dataOpt, encodingOpt) =>
+      core.rsaPrivateDecrypt(keyOrOpts, paddingOrBuf, dataOpt, encodingOpt),
     encrypt: (...a) => decodeBridgeWireResult(cryptoBridge.dispatchSync('encrypt', a)),
     decrypt: (...a) => decodeBridgeWireResult(cryptoBridge.dispatchSync('decrypt', a)),
     hash: (...a) => decodeBridgeWireResult(cryptoBridge.dispatchSync('hash', a)),
@@ -2816,7 +2823,7 @@ function bootstrapSessionRuntime(globalScope) {
     };
     vfsEntriesRam.set(p, entry);
     persistVfsEntry(entry);
-    if (ipcBus && entry.size <= 16 * 1024 * 1024) {
+    if (ipcBus && entry.size <= 64 * 1024 * 1024) {
       try {
         ipcBus.postMessage({
           __olazType: 'vfs-sync',
@@ -2834,6 +2841,37 @@ function bootstrapSessionRuntime(globalScope) {
       } catch {}
     }
     return entry;
+  }
+
+  function resolveParentVfsMap() {
+    try {
+      if (
+        IS_SHARED_WORKER_FRAME &&
+        window.parent &&
+        window.parent !== window &&
+        window.parent.__olazHost &&
+        window.parent.__olazHost.vfsEntriesRam instanceof Map
+      ) {
+        return window.parent.__olazHost.vfsEntriesRam;
+      }
+    } catch {}
+    return null;
+  }
+
+  function getVfsEntryAny(normPath) {
+    const local = vfsEntriesRam.get(normPath);
+    if (local) return local;
+    const parentMap = resolveParentVfsMap();
+    return parentMap ? parentMap.get(normPath) || null : null;
+  }
+
+  function readVfsRawBytes(rawPath) {
+    const np = normPosixPath(rawPath);
+    const e = getVfsEntryAny(np);
+    if (!e || e.isDir) throw makeFsErr('ENOENT', np);
+    return core.hasNoiseTrailer(e.data || new Uint8Array(0))
+      ? core.denoiseBuffer(e.data)
+      : e.data || new Uint8Array(0);
   }
 
   function formatStatEntry(entry) {
@@ -4173,14 +4211,14 @@ function bootstrapSessionRuntime(globalScope) {
 
     const fsSync = {
       constants: { F_OK: 0, R_OK: 4, W_OK: 2, X_OK: 1 },
-      existsSync: (p) => vfsEntriesRam.has(normPosixPath(p)),
+      existsSync: (p) => Boolean(getVfsEntryAny(normPosixPath(p))),
       accessSync: (p) => {
         const np = normPosixPath(p);
-        if (!vfsEntriesRam.has(np)) throw makeFsErr('ENOENT', np);
+        if (!getVfsEntryAny(np)) throw makeFsErr('ENOENT', np);
       },
       statSync: (p) => {
         const np = normPosixPath(p);
-        const e = vfsEntriesRam.get(np);
+        const e = getVfsEntryAny(np);
         if (!e) throw makeFsErr('ENOENT', np);
         return wrapStatObj(formatStatEntry(e));
       },
@@ -4199,20 +4237,22 @@ function bootstrapSessionRuntime(globalScope) {
         const np = normPosixPath(p);
         const prefix = np === '/' ? '/' : np + '/';
         const names = new Set();
-        for (const k of vfsEntriesRam.keys()) {
-          if (k.startsWith(prefix)) {
-            const rest = k.slice(prefix.length);
-            const seg = rest.split('/')[0];
-            if (seg) names.add(seg);
+        const addFrom = (map) => {
+          if (!map) return;
+          for (const k of map.keys()) {
+            if (k.startsWith(prefix)) {
+              const rest = k.slice(prefix.length);
+              const seg = rest.split('/')[0];
+              if (seg) names.add(seg);
+            }
           }
-        }
+        };
+        addFrom(vfsEntriesRam);
+        addFrom(resolveParentVfsMap());
         return Array.from(names);
       },
       readFileSync: (p, enc) => {
-        const np = normPosixPath(p);
-        const e = vfsEntriesRam.get(np);
-        if (!e || e.isDir) throw makeFsErr('ENOENT', np);
-        const clean = core.denoiseBuffer(e.data || new Uint8Array(0));
+        const clean = readVfsRawBytes(p);
         const encStr = typeof enc === 'string' ? enc : enc && enc.encoding;
         return encStr ? core.encodeOutput(clean, encStr) : clean;
       },
@@ -4391,9 +4431,52 @@ function bootstrapSessionRuntime(globalScope) {
       },
       fileUtilities: () => znode.nativelibs.fileUtilitiesAddon,
       dbUtilsAddon: {
-        decompressAndDecryptDb_V2: () => null,
-        decompressAndDecryptDb: () => null,
-        parseBinNet: () => ({}),
+        decompressAndDecryptDb_V2: (inputPath, outputPath, privateKey, progressCb) => {
+          try {
+            if (!inputPath || !outputPath) {
+              return { result: -1, inner_error: 'Invalid args', error_message: 'Invalid args' };
+            }
+            const encBytes = readVfsRawBytes(inputPath);
+            const outBase = normPosixPath(outputPath);
+            fsSync.mkdirSync(outBase);
+            const res = core.unpackZdb4ArchiveBytes(encBytes, privateKey, (done, total) => {
+              if (typeof progressCb === 'function') {
+                const pct = total > 0 ? Math.floor((done * 100) / total) : 100;
+                try {
+                  progressCb(null, pct);
+                } catch {}
+              }
+            });
+            if (res.result !== 0) {
+              return {
+                result: res.result,
+                inner_error: res.inner_error || '',
+                error_message: res.error_message || '',
+              };
+            }
+            for (const f of res.files) {
+              const dest = normPosixPath(outBase + '/' + f.relPath);
+              writeVfsFileSync(dest, f.data);
+            }
+            return { result: 0, inner_error: '', error_message: '' };
+          } catch (err) {
+            const msg = String((err && err.message) || err || 'Unknown error');
+            return { result: -1, inner_error: msg, error_message: msg };
+          }
+        },
+        decompressAndDecryptDb: (inputPath, outputPath, privateKey) => {
+          const r = znode.nativelibs.dbUtilsAddon.decompressAndDecryptDb_V2(
+            inputPath,
+            outputPath,
+            privateKey
+          );
+          if (r && r.result === 0) return { result: 0, err_message: '' };
+          return {
+            result: (r && r.result) || -1,
+            err_message: (r && (r.error_message || r.inner_error)) || 'Decrypt failed',
+          };
+        },
+        parseBinNet: (bytes) => core.parseBinNetBytes(bytes),
       },
       dbUtils: () => znode.nativelibs.dbUtilsAddon,
       zcallAddon: {},
@@ -4839,19 +4922,54 @@ function bootstrapSessionRuntime(globalScope) {
       'initDebug',
       'countTotal',
     ];
+    const createBackupSqliteConnection = (dbPath, _opts) => {
+      let dbInst = null;
+      const requireOpen = () => {
+        if (!dbInst) {
+          const bytes = readVfsRawBytes(dbPath);
+          dbInst = new core.Sql3ReadOnlyDb(bytes);
+        }
+        return dbInst;
+      };
+      return {
+        open: async () => {
+          const bytes = readVfsRawBytes(dbPath);
+          dbInst = new core.Sql3ReadOnlyDb(bytes);
+        },
+        close: async () => {
+          dbInst = null;
+        },
+        runQuery: async (sql, params) => {
+          const db = requireOpen();
+          db.executeSql(sql, params || []);
+        },
+        getAllQuery: async (sql, params) => requireOpen().executeSql(sql, params || []),
+        getQuery: async (sql, params) => {
+          const rows = requireOpen().executeSql(sql, params || []);
+          return rows.length > 0 ? rows[0] : undefined;
+        },
+        getAllStatementResult: async (sql, params) => requireOpen().executeSql(sql, params || []),
+        getStatementResult: async (sql, params) => {
+          const rows = requireOpen().executeSql(sql, params || []);
+          return rows.length > 0 ? rows[0] : undefined;
+        },
+        all: async (sql, params) => requireOpen().executeSql(sql, params || []),
+        get: async (sql, params) => {
+          const rows = requireOpen().executeSql(sql, params || []);
+          return rows.length > 0 ? rows[0] : undefined;
+        },
+        run: async (sql, params) => {
+          requireOpen().executeSql(sql, params || []);
+        },
+        exec: async (sql) => {
+          requireOpen().executeSql(sql, []);
+        },
+      };
+    };
     const sqliteStub = {
       isLoadedLib: () => false,
       isDbTransactionStepError: () => false,
-      createConnection: () =>
-        new Proxy(
-          {},
-          {
-            get: (_c, m) =>
-              typeof m === 'string' && /^(open|close|run|get|each|all|exec|prepare)/.test(m)
-                ? () => noSqlite(m)
-                : undefined,
-          }
-        ),
+      createConnection: (dbPath, opts) => createBackupSqliteConnection(dbPath, opts),
     };
     for (const m of sqliteMethods) sqliteStub[m] = () => noSqlite(m);
     window.$zsqlite = sqliteStub;
@@ -6270,16 +6388,16 @@ function bootstrapSessionRuntime(globalScope) {
         .pill {
           display: inline-flex;
           align-items: center;
-          gap: 8px;
-          min-height: 38px;
-          padding: 6px 13px 6px 8px;
+          gap: 7px;
+          min-height: 34px;
+          padding: 5px 11px 5px 7px;
           border-radius: 999px;
           background: var(--glass-bg);
           border: 1px solid var(--glass-border);
           box-shadow: var(--glass-shadow), var(--glass-specular);
           cursor: grab;
           touch-action: none;
-          font-size: 12.5px;
+          font-size: 12px;
           font-weight: 600;
           letter-spacing: -0.01em;
           color: var(--ink-primary);
