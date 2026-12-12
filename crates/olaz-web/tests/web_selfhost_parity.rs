@@ -2711,6 +2711,39 @@ fn crypto_subtle_polyfill_rsa_zdb4_binnet_and_sqlite_backup_parity() {
         assert.equal(win.__olazPatchUiExport(Other), false);
         assert.equal(Other.defaultProps, undefined);
 
+        // Audit bubble UI flag override + idempotency
+        class AuditCfg {
+          static isAuditBubbleMessageEnabled() { return false; }
+          static toggleAuditBubbleMessage() {}
+        }
+        assert.equal(win.__olazPatchUiExport(AuditCfg), true);
+        assert.equal(AuditCfg.isAuditBubbleMessageEnabled(), true);
+        assert.equal(win.__olazPatchUiExport(AuditCfg), false);
+
+        // Class with only `isAuditBubbleMessageEnabled` (no toggle) must NOT be modified
+        class PartialCfg {
+          static isAuditBubbleMessageEnabled() { return false; }
+        }
+        assert.equal(win.__olazPatchUiExport(PartialCfg), false);
+        assert.equal(PartialCfg.isAuditBubbleMessageEnabled(), false);
+
+        // Legacy class render guard catches throwing `Q is null` renders without breaking valid renders
+        class LegacyCls {
+          render() { throw new TypeError('Q is null'); }
+        }
+        LegacyCls.propTypes = { focusId: () => null };
+        assert.equal(win.__olazPatchUiExport(LegacyCls), true);
+        assert.ok(Array.isArray(LegacyCls.defaultProps.focusId));
+        assert.equal(new LegacyCls().render(), null);
+        assert.equal(win.__olazPatchUiExport(LegacyCls), false);
+
+        class LegacyOk {
+          render() { return 'ok'; }
+        }
+        LegacyOk.propTypes = { focusId: () => null };
+        assert.equal(win.__olazPatchUiExport(LegacyOk), true);
+        assert.equal(new LegacyOk().render(), 'ok');
+
         process.stdout.write(JSON.stringify({ ok: true }), () => process.exit(0));
       })().catch((err) => {
         console.error(err);

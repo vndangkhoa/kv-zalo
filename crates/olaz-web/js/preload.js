@@ -8092,22 +8092,75 @@ function bootstrapSessionRuntime(globalScope) {
       return undefined;
     };
 
+    let uiGuardWarned = 0;
+    const patchAuditBubbleFlag = (ex) => {
+      if (typeof ex !== 'function') return false;
+      const orig = safeOwnVal(ex, 'isAuditBubbleMessageEnabled');
+      if (typeof orig !== 'function' || orig.__olaz) return false;
+      if (typeof safeOwnVal(ex, 'toggleAuditBubbleMessage') !== 'function') return false;
+      const forced = function () {
+        return true;
+      };
+      try {
+        Object.defineProperty(forced, '__olaz', { value: true });
+        Object.defineProperty(ex, 'isAuditBubbleMessageEnabled', {
+          value: forced,
+          configurable: true,
+          writable: true,
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    };
     const patchLegacyMessagePropDefaults = (ex) => {
       if (typeof ex !== 'function') return false;
       const pt = safeOwnVal(ex, 'propTypes');
       if (!pt || typeof pt !== 'object' || !Object.prototype.hasOwnProperty.call(pt, 'focusId')) {
         return false;
       }
+      let changed = false;
       const cur = safeOwnVal(ex, 'defaultProps');
-      if (cur && typeof cur === 'object' && Array.isArray(cur.focusId)) return false;
-      try {
-        ex.defaultProps = Object.assign({}, cur && typeof cur === 'object' ? cur : {}, { focusId: [] });
-        return true;
-      } catch {
-        return false;
+      if (!(cur && typeof cur === 'object' && Array.isArray(cur.focusId))) {
+        try {
+          ex.defaultProps = Object.assign({}, cur && typeof cur === 'object' ? cur : {}, { focusId: [] });
+          changed = true;
+        } catch {}
       }
+      const proto = safeOwnVal(ex, 'prototype');
+      const origRender = proto ? safeOwnVal(proto, 'render') : null;
+      if (typeof origRender === 'function' && !origRender.__olaz) {
+        const guardedRender = function () {
+          try {
+            return origRender.apply(this, arguments);
+          } catch (err) {
+            if (uiGuardWarned < 20) {
+              uiGuardWarned += 1;
+              try {
+                console.warn(
+                  '[olaz-ui-guard] skipped legacy bubble render',
+                  String((err && err.message) || err),
+                  this && this.props && this.props.message ? this.props.message.msgType : ''
+                );
+              } catch {}
+            }
+            return null;
+          }
+        };
+        try {
+          Object.defineProperty(guardedRender, '__olaz', { value: true });
+          proto.render = guardedRender;
+          changed = true;
+        } catch {}
+      }
+      return changed;
     };
-    window.__olazPatchUiExport = patchLegacyMessagePropDefaults;
+    const patchUiExport = (ex) => {
+      const a = patchAuditBubbleFlag(ex);
+      const b = patchLegacyMessagePropDefaults(ex);
+      return a || b;
+    };
+    window.__olazPatchUiExport = patchUiExport;
 
     const eachExport = (req, visit) => {
       if (!req || !req.c) return;
@@ -8263,7 +8316,7 @@ function bootstrapSessionRuntime(globalScope) {
 
     const hookDiRegistries = (req) => {
       eachExport(req, (ex) => {
-        patchLegacyMessagePropDefaults(ex);
+        patchUiExport(ex);
         if (typeof ex === 'function' && safeMethodVal(ex, 'getDerivedStateFromError')) {
           const proto = safeOwnVal(ex, 'prototype');
           const origCatch = proto ? safeMethodVal(proto, 'componentDidCatch') : null;
