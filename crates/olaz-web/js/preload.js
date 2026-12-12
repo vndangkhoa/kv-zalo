@@ -6051,6 +6051,16 @@ function bootstrapSessionRuntime(globalScope) {
     setRootMobilePane(normalized);
     syncDeckHostMobileAttrs();
 
+    if (mobileViewportMql && mobileViewportMql.matches && typeof window.requestAnimationFrame === 'function') {
+      try {
+        window.requestAnimationFrame(() => {
+          try {
+            window.dispatchEvent(new Event('resize'));
+          } catch {}
+        });
+      } catch {}
+    }
+
     if (
       normalized === 'chat' &&
       opts.pushHistory !== false &&
@@ -6108,6 +6118,70 @@ function bootstrapSessionRuntime(globalScope) {
     return btn;
   }
 
+  function isChatInfoOpen() {
+    if (typeof document.querySelector !== 'function') return false;
+    const drawer = document.querySelector('#chatInfo, .chat-info, aside.compact-chat-info, #container main > aside');
+    return Boolean(drawer && drawer.offsetWidth > 0 && drawer.offsetHeight > 0);
+  }
+
+  function closeChatInfoDrawer() {
+    if (typeof document.querySelector !== 'function') return false;
+    const headerBtns = document.getElementById('headerBtns');
+    if (headerBtns) {
+      const activeIcon = headerBtns.querySelector('.fa-outline-right-bar-active, i.outline-right-bar-active');
+      const byTitle = headerBtns.querySelector('[title*="Thông tin"], [title*="Conversation"], [data-translate-title*="INFO"]');
+      const candidate =
+        (activeIcon && typeof activeIcon.closest === 'function' ? activeIcon.closest('button, .z--btn--v2, [role="button"], div') : null) ||
+        byTitle ||
+        headerBtns.lastElementChild;
+      if (candidate) {
+        const clickable =
+          (typeof candidate.querySelector === 'function' && candidate.querySelector('button, .z--btn--v2, [role="button"]')) ||
+          candidate;
+        if (clickable && typeof clickable.click === 'function') {
+          clickable.click();
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function ensureChatInfoCloseButton() {
+    if (typeof document.querySelectorAll !== 'function') return null;
+    const headers = document.querySelectorAll('#chatInfo .chat-info__header, .chat-info .chat-info__header, aside .chat-info__header');
+    let firstBtn = null;
+    headers.forEach((headerEl) => {
+      if (!headerEl || typeof headerEl.querySelector !== 'function') return;
+      const existing = headerEl.querySelector('.kvzalo-chatinfo-close-btn');
+      if (existing) {
+        if (!firstBtn) firstBtn = existing;
+        return;
+      }
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'kvzalo-chatinfo-close-btn';
+      btn.setAttribute('aria-label', 'Close conversation info');
+      btn.innerHTML =
+        '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M15 18l-6-6 6-6"/>' +
+        '</svg>' +
+        '<span>Back</span>';
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeChatInfoDrawer();
+      });
+      if (typeof headerEl.insertBefore === 'function') {
+        headerEl.insertBefore(btn, headerEl.firstChild);
+      } else if (typeof headerEl.appendChild === 'function') {
+        headerEl.appendChild(btn);
+      }
+      if (!firstBtn) firstBtn = btn;
+    });
+    return firstBtn;
+  }
+
   function installMobilePaneController() {
     if (checkIsAuxiliaryFrame() || window.__olazMobileController) return;
     syncKvZaloThemeAndFormFactor();
@@ -6152,6 +6226,7 @@ function bootstrapSessionRuntime(globalScope) {
           setRootMobilePane('list');
         }
         ensureMobileBackButton();
+        ensureChatInfoCloseButton();
         syncDeckHostMobileAttrs();
       };
       if (typeof mobileViewportMql.addEventListener === 'function') {
@@ -6194,7 +6269,10 @@ function bootstrapSessionRuntime(globalScope) {
         );
         if (convRow) {
           setMobilePane('chat', { pushHistory: true });
-          schedFrame(() => ensureMobileBackButton());
+          schedFrame(() => {
+            ensureMobileBackButton();
+            ensureChatInfoCloseButton();
+          });
         }
       },
       false
@@ -6229,6 +6307,9 @@ function bootstrapSessionRuntime(globalScope) {
         const dx = touch.clientX - start.x;
         const dy = Math.abs(touch.clientY - start.y);
         if (dx > 64 && dx > dy * 2) {
+          if (isChatInfoOpen() && closeChatInfoDrawer()) {
+            return;
+          }
           setMobilePane('list', { pushHistory: false });
           try {
             if (window.history && window.history.state && window.history.state.__kvzaloMobilePane === 'chat') {
@@ -6248,16 +6329,20 @@ function bootstrapSessionRuntime(globalScope) {
         schedFrame(() => {
           rafPending = false;
           ensureMobileBackButton();
+          ensureChatInfoCloseButton();
         });
       });
       observer.observe(document.body, { childList: true, subtree: true });
     }
     ensureMobileBackButton();
+    ensureChatInfoCloseButton();
 
     window.__olazMobileController = {
       getPane: () => getRootMobilePane() || 'list',
       setPane: (pane, opts) => setMobilePane(pane, opts),
       ensureBackButton: ensureMobileBackButton,
+      ensureChatInfoCloseButton,
+      closeChatInfo: closeChatInfoDrawer,
       getFormFactor: resolveFormFactor,
     };
   }
@@ -6540,30 +6625,40 @@ function bootstrapSessionRuntime(globalScope) {
           opacity: 0 !important;
         }
         :host([data-dock="edge"]) .pill {
-          width: 30px;
-          height: 48px;
-          border-radius: 16px 0 0 16px;
+          width: 26px;
+          height: 42px;
+          border-radius: 14px 0 0 14px;
           border-right-width: 0;
-          opacity: 0.88;
+          transition: opacity 0.16s ease, transform 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+        }
+        :host([data-dock="edge"][data-dragging="false"]) .pill[aria-expanded="false"] {
+          opacity: 0.72;
+        }
+        :host([data-dock="edge"]) .pill:hover,
+        :host([data-dock="edge"]) .pill:active,
+        :host([data-dock="edge"]) .pill:focus-visible,
+        :host([data-dock="edge"]) .pill[aria-expanded="true"],
+        :host([data-dock="edge"][data-dragging="true"]) .pill {
+          opacity: 1;
         }
         :host([data-dock="edge"][data-edge-x="left"]) .pill {
-          border-radius: 0 16px 16px 0;
+          border-radius: 0 14px 14px 0;
           border-right-width: 1px;
           border-left-width: 0;
         }
         :host([data-dock="edge"]) .brand-logo {
-          width: 20px;
-          height: 20px;
+          width: 18px;
+          height: 18px;
         }
         :host([data-dock="edge"]) .dot {
-          right: 3px;
-          bottom: 7px;
-          width: 8px;
-          height: 8px;
+          right: 2px;
+          bottom: 5px;
+          width: 7px;
+          height: 7px;
         }
         :host([data-dock="edge"][data-edge-x="left"]) .dot {
           right: auto;
-          left: 3px;
+          left: 2px;
         }
         :host([data-dock="edge"]) .pill-label {
           display: none;

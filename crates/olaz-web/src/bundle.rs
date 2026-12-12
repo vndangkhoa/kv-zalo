@@ -617,6 +617,26 @@ fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
         && haystack.windows(needle.len()).any(|w| w == needle)
 }
 
+const MOBILE_MORE_TOOLS_NEEDLE: &str = "calcNumMoreTools=function(e,t,n,a){";
+const MOBILE_MORE_TOOLS_PATCH: &str = r#"calcNumMoreTools=function(e,t,n,a){if(typeof window!=="undefined"&&window.matchMedia&&window.matchMedia("(max-width: 599.98px)").matches)return 0;"#;
+
+fn patch_js_web_compat(js: &str) -> Option<String> {
+    let has_zfile = js.contains("zfile://local/");
+    let has_more_tools = js.contains(MOBILE_MORE_TOOLS_NEEDLE);
+    if !has_zfile && !has_more_tools {
+        return None;
+    }
+    let mut out = if has_zfile {
+        js.replace("zfile://local/", "/__zfile/")
+    } else {
+        js.to_string()
+    };
+    if has_more_tools {
+        out = out.replace(MOBILE_MORE_TOOLS_NEEDLE, MOBILE_MORE_TOOLS_PATCH);
+    }
+    Some(out)
+}
+
 /// Applies `olaz_core::bundle_patcher::patch_asar_bundle` plus web-specific HTML/Worker transforms,
 /// returning `Some(patched_bytes)` only when the asset actually requires modification, or `None`
 /// when the raw slice can be served zero-copy without allocating.
@@ -638,17 +658,24 @@ pub fn transform_bundle_asset_opt(rel_path: &str, raw_bytes: &[u8]) -> Option<Ve
         && !lower_name.starts_with("pdf-worker.")
     {
         if let Ok(js) = std::str::from_utf8(bytes) {
-            let rewritten = js.replace("zfile://local/", "/__zfile/");
-            let mut out = String::with_capacity(WORKER_IMPORT_PREAMBLE.len() + rewritten.len());
+            let rewritten = patch_js_web_compat(js);
+            let body = rewritten.as_deref().unwrap_or(js);
+            let mut out = String::with_capacity(WORKER_IMPORT_PREAMBLE.len() + body.len());
             out.push_str(WORKER_IMPORT_PREAMBLE);
-            out.push_str(&rewritten);
+            out.push_str(body);
             return Some(out.into_bytes());
         }
     }
 
-    if (lower_name.ends_with(".js") || lower_name.ends_with(".css"))
-        && contains_subslice(bytes, b"zfile://local/")
-    {
+    if lower_name.ends_with(".js") {
+        if let Ok(js) = std::str::from_utf8(bytes) {
+            if let Some(rewritten) = patch_js_web_compat(js) {
+                return Some(rewritten.into_bytes());
+            }
+        }
+    }
+
+    if lower_name.ends_with(".css") && contains_subslice(bytes, b"zfile://local/") {
         if let Ok(text) = std::str::from_utf8(bytes) {
             return Some(text.replace("zfile://local/", "/__zfile/").into_bytes());
         }
@@ -1026,6 +1053,25 @@ mod tests {
             out.status.success(),
             "sw.js retry test failed: {}",
             String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    #[test]
+    fn calc_num_more_tools_gets_mobile_guard_and_preserves_zfile_rewrite() {
+        let sample = br#"const p="zfile://local/a.png";Tn.calcNumMoreTools=function(e,t,n,a){return 2};"#;
+        let out = transform_bundle_asset_opt(
+            "pc-dist/lazy/default-login-main-startup-shared-worker-znotification.abc.js",
+            sample,
+        )
+        .expect("js bundle must be transformed");
+        let s = std::str::from_utf8(&out).unwrap();
+        assert!(
+            s.contains("/__zfile/a.png") && !s.contains("zfile://local/"),
+            "expected zfile://local/ rewrite to be preserved: {s}"
+        );
+        assert!(
+            s.contains(r#"calcNumMoreTools=function(e,t,n,a){if(typeof window!=="undefined"&&window.matchMedia&&window.matchMedia("(max-width: 599.98px)").matches)return 0;return 2};"#),
+            "expected mobile 599.98px early return guard: {s}"
         );
     }
 }
